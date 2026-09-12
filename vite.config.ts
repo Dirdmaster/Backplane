@@ -31,6 +31,7 @@ export default defineConfig({
   },
   fmt: {
     ignorePatterns: [
+      "apps/web/public/kicad-viewer/occt/occt-import-js.js",
       ".repos/**",
       ".alchemy",
       "dist",
