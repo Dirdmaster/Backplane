@@ -73,16 +73,6 @@ function killChildTreeByPid(pid, signal) {
   NodeChildProcess.spawnSync("pkill", [`-${signal}`, "-P", String(pid)], { stdio: "ignore" });
 }
 
-function cleanupStaleDevApps() {
-  if (hostPlatform === "win32") {
-    return;
-  }
-
-  NodeChildProcess.spawnSync("pkill", ["-f", "--", `--backplane-dev-root=${desktopDir}`], {
-    stdio: "ignore",
-  });
-}
-
 function startApp() {
   if (shuttingDown || currentApp !== null) {
     return;
@@ -239,7 +229,6 @@ async function shutdown(exitCode) {
 }
 
 startWatchers();
-cleanupStaleDevApps();
 startApp();
 
 process.once("SIGINT", () => {
