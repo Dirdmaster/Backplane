@@ -559,6 +559,8 @@ impl Backplane {
         super::filesui::sync(self, cx);
         self.browser_page(cx);
         self.solidcraft_sync(cx);
+        #[cfg(feature = "cef")]
+        self.overprint_page(cx);
         // a form or a room page opened: its first field takes the keys; closed: back to the composer
         let open = super::bots::focus_target(&self.data);
         if open != self.screens.bots_open { self.screens.bots_open = open.clone(); if open.is_empty() { self.want_focus = true; } else { self.screens.focus_field = Some(open); } }
@@ -686,6 +688,37 @@ impl Backplane {
         self.screens.solids[&slot].update(cx, |p, _| { p.accept(bytes); });
         cx.notify();
     }
+    #[cfg(feature = "cef")]
+    fn overprint_page(&mut self, cx: &mut Context<Self>) {
+        let open = self.data["thread"]["viewer"]["open"] == "overprint";
+        let shown = self.data["thread"]["id"].as_str().unwrap_or("");
+        let thread = super::attach::raw_id(shown);
+        let scope = self.screens.attacher.target.as_ref().map(|target| (format!("{}|{thread}", target.base()), target));
+        let key = scope.as_ref().map(|(key, _)| key.as_str());
+        if self.screens.overprint.as_ref().is_some_and(|(previous, _)| Some(previous.as_str()) != key) {
+            self.screens.overprint = None;
+        }
+        if open && self.screens.overprint.is_none() && !thread.is_empty() && !thread.contains('~') {
+            if let Some((key, target)) = scope {
+                let base = target.base();
+                let token = target.token.clone();
+                let thread = thread.to_string();
+                let hub = self.tx.clone();
+                let result = crate::viewers::cef_page::engine_port().map(|port| {
+                    cx.new(|cx| crate::viewers::cef_page::CefPage::overprint(cx, hub, port, base, token, &thread))
+                });
+                self.screens.overprint = Some((key, result));
+            }
+        }
+        let light = self.light();
+        if let Some((_, Ok(page))) = &self.screens.overprint {
+            page.update(cx, |p, cx| {
+                p.set_silk_light(light, cx);
+                p.set_visible(open);
+            });
+        }
+    }
+
     /// The Browser page exists while the Browser kind is open (one per thread, polling only while shown); the owner is `browser_owner` (the bot's id on a bot's screen, else the thread).
     pub(crate) fn browser_page(&mut self, cx: &mut Context<Self>) {
         let viewer = &self.data["thread"]["viewer"];

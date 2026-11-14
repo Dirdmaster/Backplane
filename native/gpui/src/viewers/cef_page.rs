@@ -11,6 +11,7 @@ use gpui::{prelude::*, *};
 use std::{ops::Range, sync::{Arc, Mutex}};
 
 pub struct CefPage {
+    overprint: Option<(String, cef::OverprintAccess)>,
     pub header_owner: Option<WeakEntity<crate::Backplane>>,
     tabs: Vec<Arc<Tab>>, active: usize, focus: FocusHandle, bar_focus: FocusHandle, bar_text: String, bar_edit: bool,
     bounds: Arc<Mutex<Option<Bounds<Pixels>>>>, image: Option<Arc<RenderImage>>, retired: Vec<Arc<RenderImage>>,
@@ -35,7 +36,7 @@ impl CefPage {
                 cx.background_executor().timer(std::time::Duration::from_millis(16)).await; // at most ~60 repaints a second
             }
         }).detach();
-        let mut me = CefPage { header_owner: None, tabs: Vec::new(), active: 0, focus: cx.focus_handle(), bar_focus: cx.focus_handle(), bar_text: String::new(), bar_edit: false, bounds: Arc::default(), image: None, retired: Vec::new(), wake, hub, owner, port, taken: false, light: false, start: "about:blank".into(), fresh: false, sample: [0; 3], lat_probe: None, lat_ms: -1.0, buttons: 0, visible: false, composing: false, attached: Vec::new(), status: String::new(), stats: (0, 0, 0), last_mouse: (0, 0),
+        let mut me = CefPage { overprint: None, header_owner: None, tabs: Vec::new(), active: 0, focus: cx.focus_handle(), bar_focus: cx.focus_handle(), bar_text: String::new(), bar_edit: false, bounds: Arc::default(), image: None, retired: Vec::new(), wake, hub, owner, port, taken: false, light: false, start: "about:blank".into(), fresh: false, sample: [0; 3], lat_probe: None, lat_ms: -1.0, buttons: 0, visible: false, composing: false, attached: Vec::new(), status: String::new(), stats: (0, 0, 0), last_mouse: (0, 0),
             host: None, marker: Arc::default(), placed: Default::default(), covered: false, from_page: Vec::new(), lat_native: Arc::new(Mutex::new(-1.0)), focus_handoff: super::cef_focus::FocusHandoff::new(), pending_self_blur_seq: None, dispatching: Arc::default(), subs: Vec::new(), watched: Vec::new(), stranded: false };
         me
     }
@@ -49,6 +50,19 @@ impl CefPage {
         } else { self.image.is_some() };
         shown.then_some("ready")
     }
+    pub fn overprint(cx: &mut Context<Self>, hub: tokio::sync::mpsc::Sender<Command>, port: u16, base: String, token: String, thread: &str) -> Self {
+        let mut page = Self::new(cx, String::new(), hub, port);
+        let thread: String = thread.bytes().map(|byte| format!("%{byte:02X}")).collect();
+        let url = format!("{base}/overprint-pane/?thread={thread}");
+        page.overprint = Some((url, cef::OverprintAccess { base, token }));
+        page
+    }
+
+    fn open_initial(&mut self, cx: &mut Context<Self>) {
+        let url = self.overprint.as_ref().map_or(self.start.as_str(), |(url, _)| url).to_string();
+        self.new_tab(&url, cx);
+    }
+
     fn windowed(&self) -> bool { matches!(self.host, Some(Some(_))) }
     /// First render: windowed when the client's window can be Chromium's parent and BACKPLANE_CEF_OSR is not set, else off screen; said in the log.
     fn decide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -160,7 +174,8 @@ impl CefPage {
     fn tab(&self) -> Option<&Arc<Tab>> { self.tabs.get(self.active) }
     fn new_tab(&mut self, url: &str, cx: &mut Context<Self>) {
         let (w, h) = self.bounds.lock().unwrap().map(|b| (f32::from(b.size.width) as u32, f32::from(b.size.height) as u32)).unwrap_or((900, 600));
-        let t = Tab::open(url, w, h, 1.0, self.wake.clone(), self.host.flatten());
+        let t = Tab::open(url, w, h, 1.0, self.wake.clone(), self.host.flatten(), self.overprint.as_ref().map(|(_, access)| access.clone()));
+        if self.overprint.is_some() { t.silk_is_light.store(self.light, std::sync::atomic::Ordering::Relaxed); }
         self.tabs.push(t); self.active = self.tabs.len() - 1; self.image = None; self.bar_text = url.to_string(); self.bar_edit = false; cx.notify();
     }
     fn rpc(&self, params: serde_json::Value) { let _ = self.hub.try_send(Command::Rpc("bots.browser".into(), Secret(params), "cef")); }
@@ -220,7 +235,7 @@ impl CefPage {
         let act = self.tabs.get(self.active).cloned();
         self.tabs.retain(|t| !t.st.lock().unwrap().closed);
         if self.tabs.len() != before { self.active = act.and_then(|a| self.tabs.iter().position(|t| Arc::ptr_eq(t, &a))).unwrap_or(self.tabs.len().saturating_sub(1)); self.image = None; }
-        if self.tabs.is_empty() && self.host.is_some() { self.new_tab(&self.start.clone(), cx); }
+        if self.tabs.is_empty() && self.host.is_some() { self.open_initial(cx); }
         if let Some(t) = self.tab().cloned() {
             if let Some(f) = t.take_frame() {
                 // the probe pixel (page x,y 350,350, a square the bench page flips on click) and a resize probe: how long from the input to a painted frame that shows it
@@ -230,7 +245,16 @@ impl CefPage {
                 self.stats = (f.w, f.h, f.bgra.chunks(4).step_by(97).filter(|p| p[0] < 240 || p[1] < 240 || p[2] < 240).count()); if let Some(buf) = image::RgbaImage::from_raw(f.w, f.h, f.bgra) { // CEF paints BGRA, which is what gpui's RenderImage holds
                 if let Some(old) = self.image.replace(Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))) { self.retired.push(old); } } }
             if !self.bar_edit { let u = t.st.lock().unwrap().url.clone(); if u != self.bar_text { self.bar_text = u; } }
-            if t.ready() { self.attach(); }
+            if t.ready() && self.overprint.is_none() { self.attach(); }
+        }
+        cx.notify();
+    }
+    pub fn set_silk_light(&mut self, light: bool, cx: &mut Context<Self>) {
+        if self.light == light { return }
+        self.light = light;
+        if let Some(tab) = self.tab() {
+            tab.silk_is_light.store(light, std::sync::atomic::Ordering::Relaxed);
+            tab.silk_light(light);
         }
         cx.notify();
     }
@@ -243,7 +267,7 @@ impl CefPage {
         (f32::from(p.x - o.x) as i32, f32::from(p.y - o.y) as i32)
     }
     fn mods(m: &Modifiers, buttons: u32) -> u32 { cef::flags(m.shift, m.control, m.alt, false, false, false) | if m.platform { cef::COMMAND } else { 0 } | buttons }
-    fn take_over(&mut self) { if !self.taken { self.taken = true; self.rpc(serde_json::json!({"bot": self.owner, "op": "takeover"})); } }
+    fn take_over(&mut self) { if self.overprint.is_none() && !self.taken { self.taken = true; self.rpc(serde_json::json!({"bot": self.owner, "op": "takeover"})); } }
     /// windowed: the keyboard goes back to the client via render (gated by window activity), so an inactive window never steals OS focus
     fn hand_back(&mut self, cx: &mut Context<Self>) {
         if self.taken {
@@ -279,15 +303,15 @@ impl CefPage {
             cx.stop_propagation(); cx.notify(); return;
         }
         let Some(t) = self.tab().cloned() else { return };
-        if k.key == "f12" || ((m.control || m.platform) && m.shift && k.key == "i") { t.devtools(); cx.stop_propagation(); return }
-        if self.windowed() && (m.control || m.platform) && !m.alt && !m.shift && k.key == "l" { window.focus(&self.bar_focus); self.bar_edit = true; cx.stop_propagation(); cx.notify(); return }
+        if self.overprint.is_none() && (k.key == "f12" || ((m.control || m.platform) && m.shift && k.key == "i")) { t.devtools(); cx.stop_propagation(); return }
+        if self.overprint.is_none() && self.windowed() && (m.control || m.platform) && !m.alt && !m.shift && k.key == "l" { window.focus(&self.bar_focus); self.bar_edit = true; cx.stop_propagation(); cx.notify(); return }
         // windowed: a chord the page passed to the client: the client's bindings have it (and the page gets it back when none does)
         if self.windowed() && self.dispatching.load(std::sync::atomic::Ordering::Relaxed) { return }
         // windowed with the keyboard on the client's window while the page has gpui's focus: the page takes the keyboard, with this key
         if self.windowed() { t.give_keyboard(true); }
         self.take_over();
         let mods = Self::mods(m, 0);
-        if (m.control || m.platform) && !m.alt {
+        if self.overprint.is_none() && (m.control || m.platform) && !m.alt {
             let cmd = match k.key.as_str() { "c" => "copy", "x" => "cut", "v" => "paste", "a" => "all", "z" if m.shift => "redo", "z" => "undo", "y" => "redo", "l" => { window.focus(&self.bar_focus); self.bar_edit = true; cx.stop_propagation(); cx.notify(); return } , _ => "" };
             if !cmd.is_empty() { t.edit(cmd); cx.stop_propagation(); return }
         }
@@ -307,7 +331,7 @@ impl CefPage {
         match a {
             Back => { if let Some(t) = self.tab() { t.back(); } } Forward => { if let Some(t) = self.tab() { t.forward(); } }
             Reload => { if let Some(t) = self.tab() { if t.st.lock().unwrap().loading { t.stop() } else { t.reload() } } }
-            NewTab => { self.new_tab(&self.start.clone(), cx); window.focus(&self.bar_focus); self.bar_edit = true; self.bar_text.clear(); }
+            NewTab => { self.open_initial(cx); window.focus(&self.bar_focus); self.bar_edit = true; self.bar_text.clear(); }
             Select(i) => { if let Ok(i) = i.parse::<usize>() { if i < self.tabs.len() { self.active = i; self.image = None; if let Some(t) = self.tab() { t.hidden(false); t.resize(1, 1, 1.0); } } } cx.notify(); }
             Close(i) => { if let Some(t) = i.parse::<usize>().ok().and_then(|i| self.tabs.get(i)) { t.close(); } }
             FocusBar => { window.focus(&self.bar_focus); self.bar_edit = true; self.bar_text = self.tab().map(|t| t.st.lock().unwrap().url.clone()).unwrap_or_default(); self.fresh = true; cx.notify(); }
@@ -332,7 +356,7 @@ impl Render for CefPage {
             if now != here { self.move_to(here); }
             self.watch(here, window, cx);
         }
-        if self.tabs.is_empty() { self.new_tab(&self.start.clone(), cx); }
+        if self.tabs.is_empty() { self.open_initial(cx); }
         if self.drain_focus_events() { self.take_over(); }
         let active_id = self.tab().map(|t| t.focus_id);
         let page_focused = self.focus.is_focused(window);
@@ -420,9 +444,9 @@ impl Render for CefPage {
                 .child(div().flex_none().max_w(px(360.)).overflow_hidden().whitespace_nowrap().px_2().text_size(crate::scale::tpx(12.))
                     .text_color(if err.is_empty() { rgb(0xd7dbe3) } else { rgb(0xf06a6a) }).child(crate::i18n::trs(if err.is_empty() { &status } else { &err }))).into_any_element()
         } else { strip };
-        div().id("cef-page").size_full().flex().flex_col().bg(c("bg")).child(strip).child(chrome)
+        div().id("cef-page").size_full().flex().flex_col().bg(c("bg")).when(self.overprint.is_none(), |page| page.child(strip).child(chrome))
 
-            .child(div().id("cef-view").flex_1().relative().overflow_hidden().cursor(cursor_of(cursor)).track_focus(&focus).key_context("CefPage")
+            .child(div().id("cef-view").w_full().flex_1().relative().overflow_hidden().cursor(cursor_of(cursor)).track_focus(&focus).key_context("CefPage")
                 .child(canvas(move |b, window, _| {
                     *bounds.lock().unwrap() = Some(b);
                     // windowed: where the pane is in this frame (after_frame puts Chromium's window there); a hitbox, so a cached replay keeps it

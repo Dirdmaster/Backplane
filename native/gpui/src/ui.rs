@@ -1252,7 +1252,12 @@ impl Backplane {
             let solidcraft = self.solidcraft_for(thread, cx);
             let solid = self.screens.active_solid().cloned();
             let (pv, split) = self.screens.plots.views();
-            crate::screens::viewer::page(cx, &reg, light, &self.screens.files, &self.screens.images, self.screens.attacher.target.as_ref(), thread, &self.screens.plot, pv, split, solid.as_ref(), self.screens.browser.as_ref().map(|(_, b)| b), editor.as_ref(), solidcraft.as_ref(), update, review_panel, &self.screens.mgmt.checks, &self.screens.tile_menu)
+            #[cfg(feature = "cef")]
+            let overprint = self.screens.overprint.as_ref().map(|(_, pane)| pane);
+            crate::screens::viewer::page(
+                #[cfg(feature = "cef")]
+                overprint,
+                cx, &reg, light, &self.screens.files, &self.screens.images, self.screens.attacher.target.as_ref(), thread, &self.screens.plot, pv, split, solid.as_ref(), self.screens.browser.as_ref().map(|(_, b)| b), editor.as_ref(), solidcraft.as_ref(), update, review_panel, &self.screens.mgmt.checks, &self.screens.tile_menu)
         };
         { let rows = self.active_rows(); reg.borrow_mut().resolve_by(|id| rows.iter().position(|e| e["id"].as_str() == Some(id))); }
         // full screen: the editor alone, without the management panels' strip under it

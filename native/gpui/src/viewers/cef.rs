@@ -31,8 +31,29 @@ struct B(Browser);
 unsafe impl Send for B {}
 
 /// One browser. All fields are shared with CEF's callbacks (its UI thread) and the gpui page (the main thread).
+#[derive(Clone)]
+pub(super) struct OverprintAccess {
+    pub base: String,
+    pub token: String,
+}
+
+impl OverprintAccess {
+    fn applies(&self, url: &str) -> bool {
+        let base = self.base.strip_suffix(":443").filter(|_| self.base.starts_with("https://"))
+            .or_else(|| self.base.strip_suffix(":80").filter(|_| self.base.starts_with("http://")))
+            .unwrap_or(&self.base);
+        url.strip_prefix(base).is_some_and(|path| matches!(
+            path.split('?').next().unwrap_or(""),
+            "/overprint" | "/overprint-pane/" | "/overprint-pane/theme.css" | "/overprint-pane/pane.css" |
+            "/overprint-pane/pane.js" | "/overprint-pane/editor.js"
+        ))
+    }
+}
+
 pub struct Tab {
     pub st: Mutex<State>,
+    overprint: Option<OverprintAccess>,
+    pub(super) silk_is_light: AtomicBool,
     browser: Mutex<Option<B>>,
     cursor: Mutex<Cur>,
     /// logical (DIP) size of the view and the device scale factor, times 1000 for the scale.
@@ -97,6 +118,9 @@ wrap_load_handler! {
     impl LoadHandler {
         fn on_loading_state_change(&self, _b: Option<&mut Browser>, loading: ::std::os::raw::c_int, back: ::std::os::raw::c_int, fwd: ::std::os::raw::c_int) {
             { let mut st = self.tab.st.lock().unwrap(); st.loading = loading == 1; st.back = back == 1; st.forward = fwd == 1; if loading == 1 { st.load_error.clear(); } }
+            if loading == 0 && self.tab.overprint.is_some() {
+                self.tab.silk_light(self.tab.silk_is_light.load(Ordering::Relaxed));
+            }
             let _ = self.tab.wake.try_send(());
         }
         fn on_load_error(&self, _b: Option<&mut Browser>, frame: Option<&mut Frame_>, code: Errorcode, text: Option<&CefString>, url: Option<&CefString>) {
@@ -112,6 +136,7 @@ wrap_life_span_handler! {
         fn on_before_popup(&self, _b: Option<&mut Browser>, _f: Option<&mut Frame_>, _id: ::std::os::raw::c_int, _url: Option<&CefString>, _name: Option<&CefString>,
             _disp: WindowOpenDisposition, _gesture: ::std::os::raw::c_int, _features: Option<&PopupFeatures>, wi: Option<&mut WindowInfo>, client: Option<&mut Option<Client>>,
             settings: Option<&mut BrowserSettings>, _extra: Option<&mut Option<DictionaryValue>>, _nojs: Option<&mut ::std::os::raw::c_int>) -> ::std::os::raw::c_int {
+            if self.tab.overprint.is_some() { return true as _ }
             eprintln!("GPUI_LOG {{\"cef_popup\":{}}}", serde_json::Value::String(format!("{:?} {}", _disp, s(_url))));
             if let Some(st) = settings { st.windowless_frame_rate = 30; }
             // a new window keeps its opener (window.opener, postMessage, window.close): CEF makes it, windowless, with our own handlers; the page shows it as a new tab
@@ -119,7 +144,7 @@ wrap_life_span_handler! {
             if _disp == WindowOpenDisposition::SAVE_TO_DISK { if let (Some(b), Some(u)) = (_b, _url) { if let Some(h) = b.host() { h.start_download(Some(u)); } } return true as _ }
             let (Some(wi), Some(client)) = (wi, client) else { return true as _ };
             let (w, h_) = self.tab.size(); let h = h_; let scale = self.tab.scale_milli.load(Ordering::Relaxed) as f32 / 1000.0;
-            let tab = Tab::detached("", w, h, scale, self.tab.wake.clone(), self.tab.host_now());
+            let tab = Tab::detached("", w, h, scale, self.tab.wake.clone(), self.tab.host_now(), None);
             *client = Some(client_for(&tab)); wi.runtime_style = RuntimeStyle::ALLOY;
             match tab.host { Some(h) => { child_of(wi, tab.parent(h), native::R { x: 0, y: 0, w: w as i32, h: h_ as i32 }); } None => { wi.windowless_rendering_enabled = true as _; } }
             self.tab.st.lock().unwrap().popup_tabs.push(tab); let _ = self.tab.wake.try_send(());
@@ -243,9 +268,42 @@ wrap_keyboard_handler! {
         }
     }
 }
+wrap_request_handler! {
+    struct OverprintRequests { access: OverprintAccess }
+    impl RequestHandler {
+        fn on_before_browse(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame_>, request: Option<&mut Request>, _gesture: i32, _redirect: i32) -> i32 {
+            (!request.is_some_and(|r| self.access.applies(&CefString::from(&r.url()).to_string()))) as _
+        }
+        fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame_>, _request: Option<&mut Request>,
+            _navigation: i32, _download: i32, _initiator: Option<&CefString>, _disable_default: Option<&mut i32>) -> Option<ResourceRequestHandler> {
+            Some(OverprintHeaders::new(self.access.clone()))
+        }
+    }
+}
+wrap_resource_request_handler! {
+    struct OverprintHeaders { access: OverprintAccess }
+    impl ResourceRequestHandler {
+        fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame_>, request: Option<&mut Request>, _callback: Option<&mut Callback>) -> ReturnValue {
+            if let Some(r) = request.filter(|r| self.access.applies(&CefString::from(&r.url()).to_string())) {
+                r.set_header_by_name(
+                    Some(&CefString::from("Authorization")),
+                    Some(&CefString::from(format!("Bearer {}", self.access.token).as_str())),
+                    1,
+                );
+                return ReturnValue::CONTINUE;
+            }
+            ReturnValue::CANCEL
+        }
+        fn on_resource_redirect(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame_>, _request: Option<&mut Request>,
+            _response: Option<&mut Response>, next: Option<&mut CefString>) {
+            if let Some(next) = next { *next = CefString::from("about:blank"); }
+        }
+    }
+}
 wrap_client! {
-    struct ClientH { render: RenderHandler, display: DisplayHandler, load: LoadHandler, life: LifeSpanHandler, dialog: DialogHandler, download: DownloadHandler, focus: FocusHandler, keyboard: KeyboardHandler }
+    struct ClientH { render: RenderHandler, display: DisplayHandler, load: LoadHandler, life: LifeSpanHandler, dialog: DialogHandler, download: DownloadHandler, focus: FocusHandler, keyboard: KeyboardHandler, request: Option<RequestHandler> }
     impl Client {
+        fn request_handler(&self) -> Option<RequestHandler> { self.request.clone() }
         fn focus_handler(&self) -> Option<FocusHandler> { Some(self.focus.clone()) }
         fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(self.keyboard.clone()) }
         fn render_handler(&self) -> Option<RenderHandler> { Some(self.render.clone()) }
@@ -257,7 +315,7 @@ wrap_client! {
     }
 }
 type Frame_ = cef::Frame;
-fn client_for(tab: &Arc<Tab>) -> Client { ClientH::new(RenderH::new(tab.clone()), DisplayH::new(tab.clone()), LoadH::new(tab.clone()), LifeH::new(tab.clone()), DialogH::new(tab.clone()), DownloadH::new(tab.clone()), FocusH::new(tab.clone()), KeyH::new(tab.clone())) }
+fn client_for(tab: &Arc<Tab>) -> Client { ClientH::new(RenderH::new(tab.clone()), DisplayH::new(tab.clone()), LoadH::new(tab.clone()), LifeH::new(tab.clone()), DialogH::new(tab.clone()), DownloadH::new(tab.clone()), FocusH::new(tab.clone()), KeyH::new(tab.clone()), tab.overprint.clone().map(OverprintRequests::new)) }
 
 /// The gpui keystroke (`ctrl-shift-l`) for a key Chromium got, when the client is to see it first: a chord with Control, Alt or Command, or an F key,
 /// except the editing chords a page needs (copy, cut, paste, select all, undo, redo, and moving or deleting by word or line). None: the page's alone.
@@ -466,8 +524,8 @@ impl Engine {
 impl Tab {
     /// Creates a browser at `url` with a view of `w`x`h` logical px at `scale`; `wake` gets a message whenever something changed.
     /// With `host` the browser is a native child of that window (windowed), else it renders off screen.
-    pub fn open(url: &str, w: u32, h: u32, scale: f32, wake: async_channel::Sender<()>, host: Option<native::Host>) -> Arc<Tab> {
-        let tab = Tab::detached(url, w, h, scale, wake, host);
+    pub fn open(url: &str, w: u32, h: u32, scale: f32, wake: async_channel::Sender<()>, host: Option<native::Host>, overprint: Option<OverprintAccess>) -> Arc<Tab> {
+        let tab = Tab::detached(url, w, h, scale, wake, host, overprint);
         let mut client = client_for(&tab);
         let mut wi = WindowInfo { runtime_style: RuntimeStyle::ALLOY, ..Default::default() };
         // a windowed browser starts 1x1 in the corner; the page places and shows it after the next frame it draws
@@ -478,11 +536,11 @@ impl Tab {
         tab
     }
     /// A tab whose browser CEF makes itself (a popup): the state and handlers only.
-    pub fn detached(url: &str, w: u32, h: u32, scale: f32, wake: async_channel::Sender<()>, host: Option<native::Host>) -> Arc<Tab> {
+    fn detached(url: &str, w: u32, h: u32, scale: f32, wake: async_channel::Sender<()>, host: Option<native::Host>, overprint: Option<OverprintAccess>) -> Arc<Tab> {
         static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
         let frame = host.and_then(native::container).map_or(0, |c| match c { native::Host::X11(id) => id as u64, _ => 0 });
         if frame != 0 { native::register_press_wake(frame, wake.clone()); }
-        Arc::new(Tab { st: Mutex::new(State { url: url.into(), ..Default::default() }), browser: Mutex::new(None), cursor: Mutex::new(Cur::Default), w: w.max(1).into(), h: h.max(1).into(), scale_milli: ((scale * 1000.0) as u32).into(), wake, hidden: AtomicBool::new(false), focus_id: NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed), id: AtomicI32::new(0), paints: Default::default(), resize_at: Mutex::new(None), resize_done: Arc::new(Mutex::new(-1.0)), placed_size: Mutex::new((0, 0)), frame, host, native: Default::default(), moved_to: Mutex::new(None), reinject: AtomicU32::new(0) })
+        Arc::new(Tab { st: Mutex::new(State { url: url.into(), ..Default::default() }), overprint, silk_is_light: AtomicBool::new(false), browser: Mutex::new(None), cursor: Mutex::new(Cur::Default), w: w.max(1).into(), h: h.max(1).into(), scale_milli: ((scale * 1000.0) as u32).into(), wake, hidden: AtomicBool::new(false), focus_id: NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed), id: AtomicI32::new(0), paints: Default::default(), resize_at: Mutex::new(None), resize_done: Arc::new(Mutex::new(-1.0)), placed_size: Mutex::new((0, 0)), frame, host, native: Default::default(), moved_to: Mutex::new(None), reinject: AtomicU32::new(0) })
     }
     /// The browser, taken out of its lock before CEF is called: on macOS CEF runs callbacks on this thread inside the call (`on_before_close` takes
     /// the same lock), so holding it across the call deadlocked the window on closing a tab (test/browser/browser_e2e.py, macos-latest).
@@ -508,6 +566,15 @@ impl Tab {
     }
     pub fn size(&self) -> (u32, u32) { (self.w.load(Ordering::Relaxed), self.h.load(Ordering::Relaxed)) }
     pub fn navigate(&self, url: &str) { let u = CefString::from(url); self.with(|b| if let Some(f) = b.main_frame() { f.load_url(Some(&u)); }); }
+    pub(super) fn silk_light(&self, light: bool) {
+        let theme = if light { "light" } else { "dark" };
+        let script = format!("document.documentElement.classList.toggle('light', {light}); const editor = document.querySelector('overprint-editor'); if (editor) editor.dataset.theme = '{theme}';");
+        self.with(|browser| {
+            if let Some(frame) = browser.main_frame() {
+                frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+            }
+        });
+    }
     pub fn back(&self) { self.with(|b| b.go_back()); }
     pub fn forward(&self) { self.with(|b| b.go_forward()); }
     pub fn reload(&self) { self.with(|b| b.reload()); }

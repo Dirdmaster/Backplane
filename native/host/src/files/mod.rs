@@ -10,7 +10,7 @@ pub mod fm;
 pub mod imgroutes;
 pub mod mimg;
 pub mod ops;
-mod overprint;
+pub(crate) mod overprint;
 pub mod watch_dir;
 pub mod tools;
 pub mod git;
@@ -39,6 +39,7 @@ pub fn start(hub: Arc<Hub>) {
     hub.register_http(Arc::new(blob::BlobHttp));
     hub.register_http(Arc::new(Downloads));
     hub.register_http(Arc::new(overprint::Routes));
+    hub.register_http(Arc::new(overprint::Pane));
     hub.register_rpc(Arc::new(Files));
     hub.register_rpc(Arc::new(GitRpc));
     hub.register_rpc(Arc::new(misc::Misc));

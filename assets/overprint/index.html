@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overprint</title>
+  <link rel="stylesheet" href="/overprint-pane/theme.css">
+  <link rel="stylesheet" href="/overprint-pane/pane.css">
+  <script type="module" src="/overprint-pane/pane.js"></script>
+</head>
+<body>
+  <header>
+    <select id="board" aria-label="PCB artwork board" disabled><option value="">Choose a PCB</option></select>
+    <button id="save" disabled>Save artwork</button>
+    <button id="refresh" disabled>Refresh PCB</button>
+    <button id="download" disabled>Download project</button>
+    <span id="status" role="status"></span>
+  </header>
+  <div id="error" role="alert" hidden></div>
+  <main id="canvas" aria-label="Overprint artwork"></main>
+</body>
+</html>

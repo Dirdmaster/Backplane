@@ -58,6 +58,44 @@ fn reply(result: Result<Value>) -> HttpReply {
     }
 }
 
+pub const SDK: Option<(&[u8], &[u8])> = include!(concat!(env!("OUT_DIR"), "/overprint_sdk.rs"));
+
+pub struct Pane;
+impl HttpHandler for Pane {
+    fn routes(&self) -> &'static [&'static str] { &["/overprint-pane"] }
+
+    fn call<'a>(&'a self, _: &'a Arc<Hub>, req: &'a Req) -> Fut<'a, HttpReply> {
+        Box::pin(async move {
+            if req.method != "GET" {
+                return HttpReply::text("405 Method Not Allowed", "GET only");
+            }
+            let Some((sdk, notices)) = SDK else {
+                return HttpReply::text("404 Not Found", "This Backplane hub has no Overprint SDK.");
+            };
+            let (mime, body): (&str, &[u8]) = match req.route() {
+                "/overprint-pane/" => ("text/html; charset=utf-8", include_bytes!("../../../../assets/overprint/index.html")),
+                "/overprint-pane/theme.css" => {
+                    let styles = include_str!("../../../../assets/web/style.css");
+                    ("text/css; charset=utf-8", styles.split_once("/* A thread's activity").map_or(styles, |(tokens, _)| tokens).as_bytes())
+                }
+                "/overprint-pane/pane.css" => ("text/css; charset=utf-8", include_bytes!("../../../../assets/overprint/pane.css")),
+                "/overprint-pane/pane.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/pane.js")),
+                "/overprint-pane/editor.js" => ("text/javascript; charset=utf-8", sdk),
+                "/overprint-pane/notices.txt" => ("text/plain; charset=utf-8", notices),
+                _ => return HttpReply::text("404 Not Found", "Unknown Overprint asset."),
+            };
+            let mut response = HttpReply::ok(mime, body.to_vec());
+            response.extra = concat!(
+                "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n",
+                "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; ",
+                "img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; ",
+                "base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n"
+            ).into();
+            response
+        })
+    }
+}
+
 pub struct Routes;
 impl HttpHandler for Routes {
     fn routes(&self) -> &'static [&'static str] {

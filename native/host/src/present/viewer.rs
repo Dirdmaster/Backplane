@@ -318,7 +318,7 @@ fn mech_want(root: &str, ps: &[String], chosen: &str) -> (String, String) {
     match mech_pick(root, ps, chosen) { Some(p) if !root.is_empty() => { let a = abs_of(root, &p); (format!("2|{root}|{a}"), a) }, _ => (String::new(), String::new()) }
 }
 /// a kind this panel can show: a drawing, or the Browser (the page rides the browser helper, not `kicad.watch`)
-fn shows(kind: &str) -> bool { drawing(kind) || kind == "browser" || files_kind(kind) }
+fn shows(kind: &str) -> bool { drawing(kind) || matches!(kind, "browser" | "overprint") || files_kind(kind) }
 /// The Files tab and what it opened: the folder, or an image, a PDF or a text note
 fn files_kind(kind: &str) -> bool { matches!(kind, "files" | "image" | "pdf" | "text") }
 
@@ -475,6 +475,7 @@ pub fn view_action_for(
     let gerbers_vs_board = gerbers && part == "board";
     let kind = if gerbers { "board" } else { kind };
     if !(shows(kind) || kind.is_empty() || kind == "review") { return None }
+    if kind == "overprint" && (sel.contains('~') || crate::files::overprint::SDK.is_none()) { return None }
 
     let linked = sel.contains('~');
     let eff_root = if linked {
@@ -3981,8 +3982,8 @@ fn viewer_page<'a>(st: &State, template: &Value, session: &Value, root: &str, so
     }
     let tab = if matches!(kind, "image" | "pdf" | "text") { "files" } else if v["gerbers"] == true { "gerbers" } else { kind };
     // (Gerbers is a chip while it is on show: a project's fab output, when there is some, is the Board page's file)
-    let chips: Vec<Value> = [("Board", "board"), ("Schematic", "schematic"), ("3D", "3d"), ("Gerbers", "gerbers"), ("Mech", "mech"), ("Files", "files"), ("Review", "review")].iter()
-        .filter(|(_, val)| *val != "gerbers" || tab == "gerbers").map(|(l, val)| json!({"label": l, "value": val, "on": *val == tab})).collect();
+    let chips: Vec<Value> = [("Board", "board"), ("Schematic", "schematic"), ("3D", "3d"), ("Gerbers", "gerbers"), ("Mech", "mech"), ("Files", "files"), ("Review", "review"), ("silk", "overprint")].iter()
+        .filter(|(_, val)| match *val { "gerbers" => tab == "gerbers", "overprint" => tab == "overprint", _ => true }).map(|(l, val)| json!({"label": l, "value": val, "on": *val == tab})).collect();
     v.as_object_mut()?.insert("choices".into(), Value::Array(chips));
     Some((v, cached_mech))
 }
