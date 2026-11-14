@@ -9,14 +9,15 @@
   <script type="module" src="/overprint-pane/pane.js"></script>
 </head>
 <body>
-  <header>
+  <div id="board-choice" hidden>
     <select id="board" aria-label="PCB artwork board" disabled><option value="">Choose a PCB</option></select>
-    <button id="save" disabled>Save artwork</button>
-    <button id="refresh" disabled>Refresh PCB</button>
-    <button id="download" disabled>Download project</button>
-    <span id="status" role="status"></span>
-  </header>
-  <div id="error" role="alert" hidden></div>
+  </div>
+  <p id="status" role="status" hidden></p>
+  <div id="error" hidden>
+    <span id="error-message" role="alert"></span>
+    <button id="retry" hidden>Retry save</button>
+    <button id="download" hidden>Download artwork backup</button>
+  </div>
   <main id="canvas" aria-label="Overprint artwork"></main>
 </body>
 </html>

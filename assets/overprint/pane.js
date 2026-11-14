@@ -3,11 +3,12 @@ import { createEditor, readBoard, registerEditor } from './editor.js';
 registerEditor();
 const thread = new URL(location.href).searchParams.get('thread');
 const board = document.querySelector('#board');
-const save = document.querySelector('#save');
-const refresh = document.querySelector('#refresh');
+const boardChoice = document.querySelector('#board-choice');
+const retry = document.querySelector('#retry');
 const download = document.querySelector('#download');
 const status = document.querySelector('#status');
 const error = document.querySelector('#error');
+const errorMessage = document.querySelector('#error-message');
 const canvas = document.querySelector('#canvas');
 let session;
 let busy = false;
@@ -24,16 +25,16 @@ async function request(input) {
   return result;
 }
 
-function showError(message = '') {
-  error.textContent = message;
+function showError(message = '', saveFailed = false) {
+  errorMessage.textContent = message;
   error.hidden = !message;
+  retry.hidden = !saveFailed;
+  download.hidden = !saveFailed;
 }
 
 function controls() {
   board.disabled = busy || board.options.length < 2;
-  save.disabled = busy || !!pendingSave || !session;
-  refresh.disabled = busy || !!pendingSave || !session;
-  download.disabled = !session;
+  retry.disabled = busy || !!pendingSave;
 }
 
 async function run(action) {
@@ -49,7 +50,6 @@ function flush() {
   if (pendingSave) return pendingSave;
   const current = session;
   if (!current || current.saved === current.edits) return Promise.resolve(true);
-  status.textContent = 'Saving…';
   showError();
   pendingSave = Promise.resolve().then(async () => {
     while (current.saved !== current.edits) {
@@ -61,11 +61,9 @@ function flush() {
       current.revision = result.revision;
       current.saved = edits;
     }
-    status.textContent = 'Saved';
     return true;
   }).catch(failure => {
-    status.textContent = 'Unsaved edits';
-    showError(failure.message);
+    showError(failure.message, true);
     return false;
   }).finally(() => { pendingSave = undefined; controls(); });
   controls();
@@ -100,7 +98,6 @@ async function open(path) {
   previous?.unsubscribe();
   previous?.editor.destroy();
   board.value = path;
-  status.textContent = opened.revision ? 'Saved' : 'No sidecar yet';
 }
 
 board.addEventListener('change', () => {
@@ -108,17 +105,7 @@ board.addEventListener('change', () => {
   board.value = session?.path ?? '';
   if (path) void run(() => open(path));
 });
-save.addEventListener('click', () => { void flush(); });
-refresh.addEventListener('click', () => run(async () => {
-  const current = session;
-  const opened = await request({ op: 'open', path: current.path });
-  if (opened.revision !== current.revision) throw new Error('Saved artwork changed. Download your edits and reopen the board.');
-  const geometry = await readSource(opened, current.path);
-  const sourceHash = current.sourceHash;
-  current.sourceHash = opened.sourceHash;
-  try { current.editor.replaceBoard(geometry); }
-  catch (failure) { current.sourceHash = sourceHash; throw failure; }
-}));
+retry.addEventListener('click', () => { void flush(); });
 download.addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(session.editor.getDocument())], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -135,5 +122,9 @@ void run(async () => {
   const { boards } = await request({ op: 'list' });
   for (const path of boards) board.add(new Option(path, path));
   if (boards.length === 1) await open(boards[0]);
-  else if (!boards.length) status.textContent = 'No KiCad PCBs in this thread folder.';
+  else if (boards.length > 1) boardChoice.hidden = false;
+  else {
+    status.textContent = 'No KiCad PCBs in this thread folder.';
+    status.hidden = false;
+  }
 });

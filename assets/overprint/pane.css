@@ -6,11 +6,7 @@
 }
 :root.light { color-scheme: light; }
 body { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5rem;
+#board-choice {
   padding: .5rem;
   background: var(--panel);
   border-bottom: 1px solid var(--rule);
@@ -26,7 +22,7 @@ button, select {
 button:not(:disabled):hover, select:not(:disabled):hover { border-color: var(--accent); }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); }
 button:disabled, select:disabled { opacity: .5; }
-#status { color: var(--dim); }
+#status { margin: 0; padding: .5rem; color: var(--dim); }
 #error { padding: .5rem; color: var(--bad); }
 #canvas {
   min-height: 0;

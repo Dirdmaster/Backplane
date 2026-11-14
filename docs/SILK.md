@@ -20,8 +20,8 @@ OVERPRINT_SOURCE=/absolute/path/to/overprint node scripts/build-native-overprint
 Use the [CEF packaging instructions](browser-gpui-cef.md) for the runtime and
 helper apps. The native preview uses a separate hub home and board copies.
 Select a thread, then pick **silk** in the right-hand rail. A single board opens
-automatically. The editor saves changes as they happen and can download a
-portable copy of the artwork.
+automatically. The editor saves changes as they happen. If saving fails,
+Silk offers a retry and an artwork backup.
 
 The native port currently covers manual editing. Chat artwork tools,
 manufacturing ZIP export, live KiCad snapshots, and phone clients are outside

@@ -1450,14 +1450,11 @@ pub fn page(#[cfg(feature = "cef")] overprint: Option<&Result<Entity<crate::view
     };
     #[cfg(feature = "cef")]
     if open == "overprint" && !diff_on {
-        let a = acts(cx);
-        return div().size_full().flex().flex_col()
-            .child(div().flex_none().flex().justify_end().child(a))
-            .child(div().w_full().flex_1().min_h_0().child(match overprint {
-                Some(Ok(pane)) => pane.clone().into_any_element(),
-                Some(Err(message)) => status_row(light, message, None),
-                None => status_row(light, &trs("Opening Overprint…"), None),
-            })).into_any_element();
+        return div().size_full().child(match overprint {
+            Some(Ok(pane)) => pane.clone().into_any_element(),
+            Some(Err(message)) => status_row(light, message, None),
+            None => status_row(light, &trs("Opening Overprint…"), None),
+        }).into_any_element();
     }
     let body: AnyElement = if editing {
         // the real KiCad, its rail page's editor over the pane (viewers/kicad_pane.rs); the pane's controls in its own row above it, never over KiCad's toolbar
