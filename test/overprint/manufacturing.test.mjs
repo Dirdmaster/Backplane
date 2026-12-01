@@ -79,11 +79,12 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
   liveSource=priorLive;
   await page.waitForFunction(()=>!document.querySelector('#canvas').inert);
   // A reopened unsaved snapshot must survive a disconnected native editor.
-  const captured=liveSource;liveSource=null;
+  const captured=liveSource;liveSource=null;diskSource+='\n';
   await page.reload();await page.waitForFunction(()=>!!document.querySelector('overprint-editor')?.controller);
   await page.waitForFunction(()=>document.querySelector('#error-message').textContent.includes('KiCad disconnected'));
   const reopenedId=await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().board.sourceSnapshot.boardId);assert.equal(reopenedId,'ipc:'+hash(captured));
   liveSource=captured;
+  await page.waitForFunction(()=>!document.querySelector('#canvas').inert);
   // Keep the captured snapshot stable for the remaining export/phone cases.
 
   await page.locator('#actions summary').click();

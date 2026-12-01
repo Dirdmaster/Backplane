@@ -102,7 +102,8 @@ async function open(path, force = false, backedUpEdits) {
       if (!await editor.restore(opened.document)) throw new Error('The artwork document could not be restored.');
       if (opened.document.board.sourceSnapshot?.sourceHash !== opened.sourceHash) {
         const replacement = retainMatchingModels(opened.document.board, geometry);
-        if (losesComponentModels(opened.document.board, replacement)) blocked = modelRefreshMessage;
+        if (opened.document.board.sourceSnapshot?.boardId?.startsWith('ipc:')) blocked = 'The saved PCB changed while this document contains an unsaved KiCad snapshot. Reconnect KiCad or explicitly Refresh PCB. Your artwork is preserved.';
+        else if (losesComponentModels(opened.document.board, replacement)) blocked = modelRefreshMessage;
         else if (boundsChanged(opened.document.board.bounds, replacement.bounds)) blocked = 'The PCB outline changed. Refresh PCB to review artwork fit. Your saved artwork is preserved.';
         else editor.replaceBoard(replacement);
       }
