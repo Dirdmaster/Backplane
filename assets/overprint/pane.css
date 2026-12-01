@@ -45,6 +45,6 @@ overprint-editor::part(toolbar) { border: 1px solid var(--line); }
 overprint-editor::part(attribution) { border-top: 1px solid var(--line); }
 @media (max-width: 767px) {
   #canvas { overflow-y: auto; }
-  overprint-editor { --overprint-height: 64rem; }
+  overprint-editor { --overprint-height: 100%; }
   overprint-editor::part(inspector-shell) { min-height: 24rem; }
 }
