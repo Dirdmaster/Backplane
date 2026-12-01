@@ -89,7 +89,7 @@ impl HttpHandler for Pane {
                 "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n",
                 "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; ",
                 "img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; ",
-                "base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n"
+                "base-uri 'none'; frame-ancestors 'self'; form-action 'none'\r\n"
             ).into();
             response
         })

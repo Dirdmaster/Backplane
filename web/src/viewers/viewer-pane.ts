@@ -189,6 +189,7 @@ function pageLabel(page: string): string {
     case "files": return t("viewer.files", "Files");
     case "diff": return t("viewer.diff", "Diff");
     case "review": return t("viewer.review", "Review");
+    case "overprint": return "silk";
     case "browser": return t("bots.tab.browser", "Browser");
     case "terminal": return t("viewer.terminal", "Terminal");
     default: return page ? page.charAt(0).toUpperCase() + page.slice(1) : "";
@@ -200,7 +201,7 @@ function isLayerPage(p: string): boolean {
 }
 
 function isNonPlotPane(p: string): boolean {
-  return p === "files" || p === "diff" || p === "review" || p === "browser" || p === "terminal";
+  return p === "overprint" || p === "files" || p === "diff" || p === "review" || p === "browser" || p === "terminal";
 }
 
 export function mountViewerPane(container: HTMLElement, api: ViewerHostApi): {
@@ -914,6 +915,7 @@ export function mountViewerPane(container: HTMLElement, api: ViewerHostApi): {
   }
 
   function renderHeader(): void {
+    header.style.display = page === "overprint" ? "none" : "";
     pageNameEl.textContent = pageLabel(page);
     const fname = currentFileName();
     fileSepEl.hidden = !fname;
@@ -1417,7 +1419,24 @@ export function mountViewerPane(container: HTMLElement, api: ViewerHostApi): {
     if (isNonPlotPane(page)) {
       // Non-plot panes (Files, Diff, Review, Terminal) use their own data/1 RPCs directly.
       void api.hub.rpc("viewer.watch", { thread: threadId, kind: "" }).catch(() => {});
-      if (page === "files") {
+      if (page === "overprint") {
+        const frame = document.createElement("iframe");
+        frame.title = "silk artwork editor";
+        frame.src = "/overprint-pane/?thread=" + encodeURIComponent(threadId);
+        frame.style.cssText = "width:100%;height:100%;border:0;display:block";
+        const theme = () => {
+          const doc = frame.contentDocument;
+          if (!doc) return;
+          doc.documentElement.classList.toggle("light", isLight());
+          const editor = doc.querySelector("overprint-editor");
+          if (editor) editor.setAttribute("data-theme", isLight() ? "light" : "dark");
+        };
+        const observer = new MutationObserver(theme);
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+        frame.addEventListener("load", theme);
+        stage.append(frame);
+        activePane = { destroy() { observer.disconnect(); frame.remove(); } };
+      } else if (page === "files") {
         filesScope = "";
         activePane = mountFilesPane(
           stage,

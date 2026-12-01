@@ -1,4 +1,4 @@
-# Silk in the native desktop
+# Silk in Backplane
 
 Silk opens the Overprint SDK inside the GPUI workspace. The hub reads the
 selected local thread's KiCad boards and saves artwork to a sibling
@@ -23,6 +23,10 @@ Select a thread, then pick **silk** in the right-hand rail. A single board opens
 automatically. The editor saves changes as they happen. If saving fails,
 Silk offers a retry and an artwork backup.
 
-The native port currently covers manual editing. Chat artwork tools,
-manufacturing ZIP export, live KiCad snapshots, and phone clients are outside
-this port.
+The official browser workspace uses the same hub storage and bundled SDK.
+Build its client with `bun web/build.ts`, then select **silk** for a local
+thread containing a board. The editor fills its pane and follows the workspace
+theme. It requires a same-origin authenticated connection to the hub.
+
+This integration covers manual editing. Chat artwork tools, manufacturing ZIP
+export, live KiCad snapshots, and mobile-app integration remain outside this port.
