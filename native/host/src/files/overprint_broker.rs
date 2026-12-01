@@ -2,7 +2,10 @@
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    sync::{Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, OnceLock,
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::oneshot;
@@ -14,9 +17,25 @@ struct Slot {
     background: bool,
     pending: Option<(Value, oneshot::Sender<Value>)>,
     delivered: bool,
+    generation: u64,
 }
 #[derive(Default)]
-pub struct Broker(Mutex<HashMap<String, Slot>>);
+pub struct Broker(Mutex<HashMap<String, Slot>>, AtomicU64);
+/// Dispatch owns cleanup even if its caller is cancelled. The token outlives slot recreation.
+pub struct Dispatch<'a> {
+    pub receiver: Option<oneshot::Receiver<Value>>,
+    pub ownership: Ownership<'a>,
+}
+pub struct Ownership<'a> {
+    broker: &'a Broker,
+    key: String,
+    generation: u64,
+}
+impl Drop for Ownership<'_> {
+    fn drop(&mut self) {
+        self.broker.finish(&self.key, self.generation);
+    }
+}
 static BROKER: OnceLock<Broker> = OnceLock::new();
 pub fn get() -> &'static Broker {
     BROKER.get_or_init(Broker::default)
@@ -100,30 +119,42 @@ impl Broker {
             }
         }
     }
-    pub fn dispatch(
-        &self,
-        key: &str,
-        command: Value,
-    ) -> Result<Option<oneshot::Receiver<Value>>, String> {
+    pub fn dispatch(&self, key: &str, command: Value) -> Result<Dispatch<'_>, String> {
         let mut slots = self.0.lock().unwrap();
         let slot = slots.entry(key.into()).or_default();
         expire(slot);
         if slot.background || slot.pending.is_some() {
             return Err("An artwork command is already running. Inspect before retrying.".into());
         }
+        let generation = self.1.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        slot.generation = generation;
+        let ownership = Ownership {
+            broker: self,
+            key: key.into(),
+            generation,
+        };
         if fresh(slot) {
             let (tx, rx) = oneshot::channel();
             slot.pending = Some((command, tx));
             slot.delivered = false;
-            Ok(Some(rx))
+            Ok(Dispatch {
+                receiver: Some(rx),
+                ownership,
+            })
         } else {
             slot.background = true;
-            Ok(None)
+            Ok(Dispatch {
+                receiver: None,
+                ownership,
+            })
         }
     }
-    pub fn finish(&self, key: &str) {
+    fn finish(&self, key: &str, generation: u64) {
         let mut slots = self.0.lock().unwrap();
-        if let Some(s) = slots.get_mut(key) {
+        if let Some(s) = slots
+            .get_mut(key)
+            .filter(|slot| slot.generation == generation)
+        {
             s.background = false;
             s.pending.take();
             s.delivered = false;
@@ -146,10 +177,10 @@ mod tests {
         let req = |op: &str, c: &str| json!({"op":op,"client":c});
         b.route("board", &req("connect", "one")).unwrap();
         assert!(b.route("board", &req("connect", "two")).is_err());
-        let rx = b
+        let job = b
             .dispatch("board", json!({"id":"a","deadline":now()+1000}))
-            .unwrap()
             .unwrap();
+        let rx = job.receiver.unwrap();
         assert!(b.dispatch("board", json!({})).is_err());
         assert_eq!(
             b.route("board", &req("poll", "one")).unwrap()["command"]["id"],
@@ -169,13 +200,14 @@ mod tests {
     #[test]
     fn background_owns_closed_board_and_expired_editor_cannot_reply() {
         let b = Broker::default();
-        assert!(b.dispatch("board", json!({})).unwrap().is_none());
+        let background = b.dispatch("board", json!({})).unwrap();
+        assert!(background.receiver.is_none());
         assert_eq!(
             b.route("board", &json!({"op":"connect","client":"one"}))
                 .unwrap()["reopen"],
             true
         );
-        b.finish("board");
+        drop(background);
         b.route("board", &json!({"op":"connect","client":"one"}))
             .unwrap();
         b.0.lock().unwrap().get_mut("board").unwrap().seen =
@@ -183,6 +215,62 @@ mod tests {
         assert!(b
             .route("board", &json!({"op":"reply","client":"one","id":"a"}))
             .is_err());
-        assert!(b.dispatch("board", json!({})).unwrap().is_none());
+        assert!(b.dispatch("board", json!({})).unwrap().receiver.is_none());
+    }
+
+    #[tokio::test]
+    async fn old_cleanup_cannot_cancel_a_new_dispatch() {
+        let b = Broker::default();
+        b.route("board", &json!({"op":"connect","client":"one"}))
+            .unwrap();
+        let old = b
+            .dispatch("board", json!({"id":"a","deadline":now()+1000}))
+            .unwrap();
+        b.route(
+            "board",
+            &json!({"op":"reply","client":"one","id":"a","result":{"ok":true}}),
+        )
+        .unwrap();
+        assert!(old.receiver.unwrap().await.unwrap()["ok"] == true);
+        let next = b
+            .dispatch("board", json!({"id":"b","deadline":now()+1000}))
+            .unwrap();
+        drop(old.ownership);
+        assert!(
+            b.dispatch("board", json!({"id":"c"})).is_err(),
+            "cleanup of A must leave B exclusive"
+        );
+        assert_eq!(
+            b.route("board", &json!({"op":"poll","client":"one"}))
+                .unwrap()["command"]["id"],
+            "b"
+        );
+        drop(next);
+    }
+    #[tokio::test]
+    async fn old_cleanup_cannot_release_a_recreated_slot() {
+        let b = Broker::default();
+        b.route("board", &json!({"op":"connect","client":"one"}))
+            .unwrap();
+        let old = b
+            .dispatch("board", json!({"id":"a","deadline":now()+1000}))
+            .unwrap();
+        b.route(
+            "board",
+            &json!({"op":"reply","client":"one","id":"a","result":{"ok":true}}),
+        )
+        .unwrap();
+        b.0.lock().unwrap().get_mut("board").unwrap().seen =
+            Some(Instant::now() - Duration::from_secs(9));
+        b.route("other", &json!({"op":"connect","client":"two"}))
+            .unwrap();
+        let next = b.dispatch("board", json!({"id":"b"})).unwrap();
+        assert!(next.receiver.is_none());
+        drop(old);
+        assert!(
+            b.dispatch("board", json!({"id":"c"})).is_err(),
+            "slot recreation must not reuse A's cleanup authority"
+        );
+        drop(next);
     }
 }

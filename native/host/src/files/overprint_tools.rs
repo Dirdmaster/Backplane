@@ -11,12 +11,6 @@ pub struct Tools(Arc<Hub>);
 pub fn register(hub: &Arc<Hub>, ag: &Arc<crate::agents::Agents>) {
     ag.add_tools(Arc::new(Tools(hub.clone())));
 }
-struct Job(String);
-impl Drop for Job {
-    fn drop(&mut self) {
-        broker::get().finish(&self.0);
-    }
-}
 fn definitions() -> Vec<Value> {
     serde_json::from_str(include_str!("../../../../assets/overprint/tools.json"))
         .expect("compiled tool schemas")
@@ -84,8 +78,11 @@ impl ToolSet for Tools {
                 Ok(v) => v,
                 Err(e) => return fail(e),
             };
-            let _job = Job(k);
-            if let Some(rx) = dispatch {
+            let broker::Dispatch {
+                receiver,
+                ownership: _ownership,
+            } = dispatch;
+            if let Some(rx) = receiver {
                 return match tokio::time::timeout(Duration::from_secs(30), rx).await {
                     Ok(Ok(v)) => shape(v),
                     _ => fail(
