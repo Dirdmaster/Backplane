@@ -58,7 +58,7 @@ pub fn begin_shutdown() {
 }
 
 /// BACKPLANE_BROWSER, else `backplane-browser` beside the hub's binary.
-fn helper_path() -> Option<PathBuf> {
+pub(crate) fn helper_path() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("BACKPLANE_BROWSER") { if !p.is_empty() { return Some(PathBuf::from(p)) } }
     // beside the hub; else the installed one (a dev build ships only the hub and the window); else on PATH
     let name = format!("backplane-browser{}", std::env::consts::EXE_SUFFIX);   // Windows: the .exe

@@ -33,3 +33,6 @@ pub mod kicad { pub mod checkrun { pub fn open_findings(_: &str) -> (usize, bool
 #[allow(dead_code)] pub mod xprobe { pub fn has_select_items(_: &super::embed::GuiRoute) -> bool { false } }
 #[allow(dead_code)] pub mod coedit { pub fn person_selection_at(_: &str, _: &str) -> Option<std::time::Instant> { None } }
 #[path="../kicad/gerber/names.rs"] #[allow(dead_code)] pub mod gerber_names;
+
+/// Match the hub bundle capability while drawing Silk rail states without starting a hub.
+pub mod overprint { pub const SDK: Option<(&[u8], &[u8])> = include!(concat!(env!("OUT_DIR"), "/overprint_sdk.rs")); }

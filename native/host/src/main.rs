@@ -279,6 +279,7 @@ async fn run(a: Args) -> Result<()> {
         restarting::register_agents(ag);
         settings::order::resume(ag.clone()); // Od.resume: follow every order not yet delivered (a copy follows none)
         files::tools::register(&hub, ag);
+        files::overprint::tools::register(&hub, ag);
         files::share::register(&hub, ag);
         // SolidCraft's MCP tools for agents, through the harness (agents/solidcad.rs): the managed program, bridged to the pane's SolidCraft when one runs
         agents::solidcad::register(&hub, ag, agents::solidcad::Seam { cli: Box::new(solidcraft::runtime::cli_path), control: Box::new(|root| solidcraft::embed::control(root).map(|c| (c.port, c.token))) });

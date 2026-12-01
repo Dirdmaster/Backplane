@@ -3904,3 +3904,17 @@ done\n";
     assert_eq!(ag.stats.procs_spawned.load(Relaxed), 2, "retry must spawn a fresh Claude process");
     ag.shutdown();
 }
+
+// Silk is registered on the real MCP transport and observes the thread's read-only review gate.
+#[tokio::test(flavor = "multi_thread")]
+async fn overprint_mcp_tools_observe_review_guard() {
+    let sd=dir("silk-bin"); perf_standin(&sd,1);
+    let (hub,ag,_home,_work)=start("silk",|w|base_log(w,1,&format!("{{\"$\":\"SettingSet\",\"key\":\"review.ro.{T1}\",\"value\":\"1\",\"at\":1700000004}}\n")),|_|Cli::standin(&sd)).await;
+    crate::files::overprint::tools::register(&hub,&ag);
+    let (_,listed)=rpc_mcp(&ag,T1,"","tools/list",json!({})).await;
+    if crate::files::overprint::SDK.is_some() { assert!(listed["result"]["tools"].as_array().unwrap().iter().any(|t|t["name"]=="overprint_inspect")); }
+    let (_,called)=rpc_mcp(&ag,T1,"","tools/call",json!({"name":"overprint_background","arguments":{"path":"board.kicad_pcb","expected_revision":"old:0","color":"#ff0000"}})).await;
+    assert_eq!(called["result"]["isError"],true,"{called}");
+    assert!(called["result"]["content"][0]["text"].as_str().unwrap().contains("Read-only"),"{called}");
+    ag.shutdown();
+}

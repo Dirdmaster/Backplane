@@ -1,0 +1,426 @@
+[
+  {
+    "name": "overprint_inspect",
+    "description": "Inspect this thread's Overprint document, automatically loading the PCB in the background when its tab is closed. Returns revision, artwork, bounded outline/hole geometry, and the same labelled placement grid and named regions the person sees. Optional side selects front/back grid orientation; defaults to the viewed side.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "side": {
+          "type": "string",
+          "description": "Optional front or back grid; A1 is top-left of that viewed side."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "overprint_add_svg",
+    "description": "Add SVG artwork with normal sidecar saving. Works with the tab closed via a background editor; an open editor shares Undo. Inspect first; expected_revision must match. Supply width/height and either reference (cell C4, range B3:D5 or named region) or absolute board x/y millimetres. A cell centres the graphic; a range/region also requires it to fit. Rectangular bounds alone are not physical clearance approval.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from inspect."
+        },
+        "svg": {
+          "type": "string",
+          "description": "Self-contained SVG source."
+        },
+        "name": {
+          "type": "string",
+          "description": "Artwork label."
+        },
+        "reference": {
+          "type": "string",
+          "description": "Cell, range or named region on the specified side; use instead of x/y."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left X in absolute board mm, only without reference."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top Y in absolute board mm, only without reference."
+        },
+        "width": {
+          "type": "number",
+          "description": "Width in mm."
+        },
+        "height": {
+          "type": "number",
+          "description": "Height in mm."
+        },
+        "side": {
+          "type": "string",
+          "description": "front or back."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision",
+        "svg",
+        "name",
+        "width",
+        "height",
+        "side"
+      ]
+    }
+  },
+  {
+    "name": "overprint_place",
+    "description": "Centre existing artwork in a labelled cell, cell range or named region on its own board side. Inspect first and supply expected_revision. Optional width/height resize it; otherwise preserve size and rotation. Uses the rotated footprint for bounds/range containment, with Undo and normal saving. A1 is the viewed side's top-left. Reinspect when grid/regions change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from inspect."
+        },
+        "id": {
+          "type": "string",
+          "description": "Artwork id from inspect."
+        },
+        "reference": {
+          "type": "string",
+          "description": "For example C4, B3:D5, or Logo area."
+        },
+        "width": {
+          "type": "number",
+          "description": "Optional new width in mm."
+        },
+        "height": {
+          "type": "number",
+          "description": "Optional new height in mm."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision",
+        "id",
+        "reference"
+      ]
+    }
+  },
+  {
+    "name": "overprint_transform",
+    "description": "Move, resize or rotate live artwork by its inspect id. Supply at least one of x, y, width, height or rotation; omitted fields stay unchanged. For labelled-grid or named-region placement use overprint_place. Inspect first. Applies through the editor with Undo and normal saving.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from inspect."
+        },
+        "id": {
+          "type": "string",
+          "description": "Artwork id from inspect."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left X in mm."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top Y in mm."
+        },
+        "width": {
+          "type": "number",
+          "description": "Width in mm."
+        },
+        "height": {
+          "type": "number",
+          "description": "Height in mm."
+        },
+        "rotation": {
+          "type": "number",
+          "description": "Optional rotation in degrees."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision",
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "overprint_remove",
+    "description": "Remove live artwork by its inspect id, with Undo and normal saving. Inspect first and use its revision.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from inspect."
+        },
+        "id": {
+          "type": "string",
+          "description": "Artwork id from inspect."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision",
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "overprint_replace_svg",
+    "description": "Atomically replace SVG source while preserving graphic identity, position and stacking, with one Undo step.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from latest inspect."
+        },
+        "id": {
+          "type": "string",
+          "description": "Artwork id."
+        },
+        "svg": {
+          "type": "string",
+          "description": "Self-contained replacement SVG."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision",
+        "id",
+        "svg"
+      ]
+    }
+  },
+  {
+    "name": "overprint_recolor",
+    "description": "Recolour an editable graphic. Omit from to replace every explicit colour.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from latest inspect."
+        },
+        "id": {
+          "type": "string",
+          "description": "Artwork id."
+        },
+        "from": {
+          "type": "string",
+          "description": "Optional source hex colour."
+        },
+        "to": {
+          "type": "string",
+          "description": "Replacement hex colour."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision",
+        "id",
+        "to"
+      ]
+    }
+  },
+  {
+    "name": "overprint_background",
+    "description": "Set the printed background colour. This does not change physical solder mask.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from latest inspect."
+        },
+        "color": {
+          "type": "string",
+          "description": "Hex colour."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision",
+        "color"
+      ]
+    }
+  },
+  {
+    "name": "overprint_layer",
+    "description": "Create, rename, hide, lock, move or remove a layer. Inspect IDs first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from latest inspect."
+        },
+        "action": {
+          "type": "string",
+          "description": "create, rename, visibility, lock, move or remove."
+        },
+        "id": {
+          "type": "string",
+          "description": "Existing layer ID except create."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name for create or rename."
+        },
+        "kind": {
+          "type": "string",
+          "description": "layer or folder for create."
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "Visible state."
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Locked state."
+        },
+        "target_id": {
+          "type": "string",
+          "description": "Optional move target ID."
+        },
+        "position": {
+          "type": "string",
+          "description": "before, after or inside."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision",
+        "action"
+      ]
+    }
+  },
+  {
+    "name": "overprint_text",
+    "description": "Create or edit outlined text in millimetres. Supply id to edit existing text, otherwise text,x,y and optional side.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative .kicad_pcb path."
+        },
+        "expected_revision": {
+          "type": "string",
+          "description": "Revision from latest inspect."
+        },
+        "id": {
+          "type": "string",
+          "description": "Optional text artwork ID."
+        },
+        "text": {
+          "type": "string",
+          "description": "Text content, up to 500 characters."
+        },
+        "x": {
+          "type": "number",
+          "description": "New text X in board mm."
+        },
+        "y": {
+          "type": "number",
+          "description": "New text Y in board mm."
+        },
+        "side": {
+          "type": "string",
+          "description": "front or back for new text."
+        },
+        "size": {
+          "type": "number",
+          "description": "Text size in mm."
+        },
+        "fill": {
+          "type": "string",
+          "description": "Hex text colour."
+        },
+        "weight": {
+          "type": "number",
+          "description": "400 or 700."
+        },
+        "align": {
+          "type": "string",
+          "description": "left, center or right."
+        },
+        "letter_spacing": {
+          "type": "number",
+          "description": "Letter spacing in mm."
+        },
+        "line_height": {
+          "type": "number",
+          "description": "Line-height multiple."
+        }
+      },
+      "required": [
+        "path",
+        "expected_revision"
+      ]
+    }
+  },
+  {
+    "name": "overprint_preview",
+    "description": "Render an actual board/artwork PNG for visual review. Read only; back is mirrored as viewed. Returns a native MCP image block.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Project-relative PCB."
+        },
+        "side": {
+          "type": "string",
+          "description": "front or back."
+        },
+        "width": {
+          "type": "number",
+          "description": "Image width in pixels, 128 to 1024."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  }
+]

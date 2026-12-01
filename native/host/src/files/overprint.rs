@@ -16,6 +16,13 @@ use std::{
 };
 use tokio::{io::AsyncReadExt, sync::Semaphore};
 
+#[path = "overprint_broker.rs"]
+mod broker;
+#[path = "overprint_fonts.rs"]
+mod fonts;
+#[path = "overprint_tools.rs"]
+pub mod tools;
+
 const PCB_LIMIT: u64 = 25 << 20;
 const ART_LIMIT: u64 = 20 << 20;
 const SCAN_LIMIT: usize = 10_000;
@@ -80,6 +87,10 @@ impl HttpHandler for Pane {
                 }
                 "/overprint-pane/pane.css" => ("text/css; charset=utf-8", include_bytes!("../../../../assets/overprint/pane.css")),
                 "/overprint-pane/pane.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/pane.js")),
+                "/overprint-pane/agent.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/agent.js")),
+                "/overprint-pane/background.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/background.js")),
+                "/overprint-pane/background.html" => ("text/html; charset=utf-8", include_bytes!("../../../../assets/overprint/background.html")),
+                "/overprint-pane/fonts.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/fonts.js")),
                 "/overprint-pane/editor.js" => ("text/javascript; charset=utf-8", sdk),
                 "/overprint-pane/notices.txt" => ("text/plain; charset=utf-8", notices),
                 _ => return HttpReply::text("404 Not Found", "Unknown Overprint asset."),
@@ -168,6 +179,16 @@ impl HttpHandler for Routes {
             else {
                 return reply(Err(Failure(MISSING, "This thread has no project folder.")));
             };
+            if matches!(input["op"].as_str(), Some("connect" | "poll" | "reply" | "disconnect")) {
+                let key = match key(hub, &root, input["path"].as_str().unwrap_or("")) { Ok(k) => k, Err(e) => return reply(Err(e)) };
+                let result = broker::get().route(&key, &input);
+                if input["op"] == "poll" && result.as_ref().is_ok_and(|v| v["command"].is_null()) {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                if input["op"] == "connect" && result.as_ref().is_ok_and(|v|v["reopen"]==true) { tokio::time::sleep(Duration::from_millis(250)).await; }
+                return match result { Ok(v) => reply(Ok(v)), Err(e) => HttpReply::ok("application/json", json!({"ok":false,"error":e}).to_string().into_bytes()) };
+            }
+            if input["op"] == "save" && crate::copy::on() { return reply(Err(Failure(FORBIDDEN, crate::copy::HOME_ONLY))); }
             tokio::task::spawn_blocking(move || {
                 let _slot = slot;
                 reply(operation(&root, &input))
@@ -181,6 +202,13 @@ impl HttpHandler for Routes {
             })
         })
     }
+}
+
+fn key(hub: &Hub, root: &Path, rel: &str) -> Result<String> {
+    let root = platform::canonicalize(Path::new(&super::kicad::canonical::design_root(&root.to_string_lossy()))).map_err(io_error)?;
+    let path = checked_file(&root, rel, false)?;
+    if !rel.ends_with(".kicad_pcb") { return Err(Failure(BAD, "Choose a KiCad PCB.")); }
+    Ok(format!("{}:{}", hub.cfg.home.display(), path.display()))
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -303,6 +331,7 @@ fn operation(root: &Path, input: &Value) -> Result<Value> {
         boards.sort();
         return Ok(json!({"ok":true,"boards":boards,"truncated":remaining==0}));
     }
+    if op == "font" { return fonts::request(input["request"].as_str().unwrap_or("")); }
     if !matches!(op, "open" | "save") {
         return Err(Failure(BAD, "Unknown Overprint operation."));
     }

@@ -1,5 +1,8 @@
 import { createEditor, readBoard, registerEditor } from './editor.js';
 
+import { connectAgent } from './agent.js';
+import { configureFontBridge } from './fonts.js';
+
 registerEditor();
 const thread = new URL(location.href).searchParams.get('thread');
 const board = document.querySelector('#board');
@@ -14,9 +17,9 @@ let session;
 let busy = false;
 let pendingSave;
 
-async function request(input) {
+async function request(input, signal) {
   const response = await fetch('/overprint', {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...input, thread }),
   });
@@ -60,12 +63,15 @@ function flush() {
       });
       current.revision = result.revision;
       current.saved = edits;
+      current.error = '';
     }
     return true;
   }).catch(failure => {
+    current.error = failure.message;
     showError(failure.message, true);
     return false;
-  }).finally(() => { pendingSave = undefined; controls(); });
+  }).finally(() => { current.pending = undefined; pendingSave = undefined; controls(); });
+  current.pending = pendingSave;
   controls();
   return pendingSave;
 }
@@ -81,6 +87,7 @@ const readSource = async (opened, path) => ({
 async function open(path) {
   if (!await flush()) return;
   const opened = await request({ op: 'open', path });
+  configureFontBridge(thread, path);
   const geometry = await readSource(opened, path);
   const editor = createEditor(geometry);
   try {
@@ -97,13 +104,17 @@ async function open(path) {
   const element = document.createElement('overprint-editor');
   element.controller = editor;
   element.dataset.theme = document.documentElement.classList.contains('light') ? 'light' : 'dark';
-  const current = { path, editor, sourceHash: opened.sourceHash, revision: opened.revision, edits: 0, saved: 0 };
-  current.unsubscribe = editor.subscribe(() => { current.edits++; void flush(); });
+  const current = { path, thread, editor, sourceHash: opened.sourceHash, revision: opened.revision, identity: crypto.randomUUID(), edits: 0, saved: 0, error: '', blocked: '', listeners: new Set() };
+  current.unsubscribe = editor.subscribe(() => { current.edits++; if (!current.reconciling) void flush(); });
   session = current;
   canvas.replaceChildren(element);
+  previous?.disconnect?.();
   previous?.unsubscribe();
   previous?.editor.destroy();
   board.value = path;
+  current.disconnect = connectAgent(current, (_thread, input, signal) => request(input, signal), async () => {
+    if (!await flush()) throw new Error(current.error || 'Artwork could not be saved.');
+  }, message => { status.textContent = message; status.hidden = !message.startsWith('AI unavailable:'); });
 }
 
 board.addEventListener('change', () => {
