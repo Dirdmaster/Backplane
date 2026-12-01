@@ -28,3 +28,11 @@ test('reconnect cancels restore if a local edit arrives during reopening',async(
  const reopening=reconcileSession(s,async()=>{await pending;return {sourceHash:'pcb',revision:'new',document:{}};},signal());
  s.edits++;notify();resolve();await assert.rejects(reopening,/preserved/);
 });
+
+test('missing font key explains setup and cannot change artwork',async(t)=>{
+ t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify({error:'Google Fonts is not configured. Set BACKPLANE_GOOGLE_FONTS_API_KEY on the hub; see docs/SILK.md.'}),{status:503,headers:{'Content-Type':'application/json'}}));
+ let changed=false;
+ const s={identity:'one',edits:0,saved:0,editor:{addText(){changed=true;}}};
+ await assert.rejects(applyCommand(s,{tool:'overprint_text',args:{expected_revision:'one:0',text:'Silk',x:5,y:5},deadline:Date.now()+1000},async()=>{},signal()),/BACKPLANE_GOOGLE_FONTS_API_KEY.*docs\/SILK\.md/);
+ assert.equal(changed,false);
+});

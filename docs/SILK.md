@@ -39,8 +39,11 @@ Every mutation requires the latest inspection revision. The hub guards source
 and artwork revisions when saving, permits one editor/background job per board,
 expires disconnected editors, and refuses agent writes during review mode or on
 a copied hub. A reconnect checks disk freshness and retains conflicting local
-edits for backup. Closed sessions have no retained Undo history. Geist regular
-and bold are bundled for text creation without an external font service.
+edits for backup. Closed sessions have no retained Undo history. Fonts are fetched
+on demand using the hub operator's Google Fonts API key. No font files or API
+keys are bundled with Silk. New text requires configuration and a
+network connection; saved text keeps its frozen outlines for offline viewing
+and export.
 
 The compact **Board actions** menu has **Export JLCPCB colour ZIP**, **Refresh PCB**,
 **Sync from KiCad**, artwork backup and conflict recovery. The ZIP combines native
@@ -78,3 +81,35 @@ Exported files still need fabricator preview and physical validation.
 Focused checks: `node --test test/overprint/*.test.mjs` (real Chrome required for
 the background test), and `scripts/cargo-q test --offline --bin backplane-hub
 overprint`. Tests use synthetic PCB content and private temporary homes.
+
+## Google Fonts setup
+
+New text and font changes require your own Google Fonts Developer API key on
+**the machine running the Backplane hub**. Browser and phone clients do not need
+keys. SVG editing, saved text outlines, preview and export work without this key.
+
+1. Follow [Google Fonts Developer API: acquiring an API key](https://developers.google.com/fonts/docs/developer_api#APIKey).
+   Choose or create a Google Cloud project, enable **Web Fonts Developer API**, and
+   create an API key in [Credentials](https://console.cloud.google.com/apis/credentials).
+2. Restrict the key to **Web Fonts Developer API**. The hub calls Google directly;
+   browser HTTP-referrer restrictions do not apply to these server requests.
+3. Set `BACKPLANE_GOOGLE_FONTS_API_KEY` in the hub's runtime environment before
+   starting Backplane. For a shell launch, set it in that shell; for a managed
+   hub, configure its service environment and restart that hub. Rebuilding Silk
+   or configuring each phone is unnecessary. Do not add the value to source,
+   build flags, frontend runtime config or an archive.
+
+Example using a placeholder, replace it locally with your own key:
+
+```sh
+export BACKPLANE_GOOGLE_FONTS_API_KEY='your-own-google-fonts-api-key'
+# Start Backplane from this environment using your normal launch command.
+```
+
+The hub sends the key to Google in a request header through a private stdin pipe.
+It is absent from client responses, command arguments and saved artwork. Font
+files are downloaded directly from Google's font CDN only after validating their
+catalogue identity. Catalogue metadata is cached in memory for up to one hour;
+font binaries are not shipped or persisted. A missing key reports how to configure
+it. Invalid keys, API restrictions and connectivity failures report an unavailable
+service without changing existing artwork. See [Google's API-key guidance](https://docs.cloud.google.com/docs/authentication/api-keys-best-practices).

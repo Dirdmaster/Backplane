@@ -15,15 +15,6 @@ test('closed editor loads, edits, renders, rejects stale revision and reopens po
  const server=createServer(async(req,res)=>{
   if(req.headers.authorization!=='Bearer synthetic-test-token'){res.writeHead(401).end();return;}
   try {
-   if(req.url.split('?')[0]==='/overprint' && req.method==='POST') {
-    let body='';for await(const chunk of req)body+=chunk;
-    const input=JSON.parse(body),url=new URL(input.request,'http://localhost');
-    const manifest=JSON.parse(await readFile(new URL('fonts/manifest.json',assets)));
-    let bytes,type;
-    if(url.pathname.endsWith('/catalog')) {bytes=Buffer.from(JSON.stringify({families:[{...manifest,variants:manifest.variants.map(({variant,id})=>({variant,id}))}],total:1,offset:0}));type='application/json';}
-    else {const selected=manifest.variants.find(v=>v.id===url.searchParams.get('id'));if(!selected){res.writeHead(409).end();return;}bytes=await readFile(new URL('fonts/'+selected.file,assets));type='font/woff';}
-    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true,status:200,contentType:type,body:bytes.toString('base64')}));return;
-   }
    const name=new URL(req.url,'http://localhost').pathname.replace('/overprint-pane/','');
    if(!['background.html','background.js','editor.js','agent.js','fonts.js','geometry.js'].includes(name)){res.writeHead(404).end();return;}
    const bytes=await readFile(name==='editor.js'?new URL('../../build/overprint-assets/editor.js',import.meta.url):new URL(name,assets));
@@ -46,7 +37,6 @@ test('closed editor loads, edits, renders, rejects stale revision and reopens po
   opened.document=added.document;opened.revision=digest(JSON.stringify(added.document));
   inspected=await call('overprint_inspect',{});assert.equal(inspected.result.ok,true,JSON.stringify(inspected));assert.ok(inspected.result.artwork.some(v=>v.id===added.result.id));
   const stale=await call('overprint_remove',{expected_revision:'obsolete:0',id:added.result.id});assert.equal(stale.result.ok,false);assert.equal(stale.document,undefined);
-  const text=await call('overprint_text',{expected_revision:inspected.result.revision,text:'Silk',x:15,y:5,size:3,fill:'#ffffff',weight:700});assert.equal(text.result.ok,true,JSON.stringify(text));assert.ok(text.document.artwork.some(v=>v.id===text.result.id));
   const preview=await call('overprint_preview',{width:300,side:'back'});assert.equal(preview.result.ok,true,JSON.stringify(preview));assert.equal(preview.result.orientation,'mirrored back view');assert.match(preview.result.screenshot.data,/^iVBOR/);
   opened.document.board.models={version:1,status:'ready',units:'m',coordinates:{x:'board-x',y:'toward-front',z:'board-y',origin:'board-origin-at-back-surface'},boardThicknessMm:1.5,includedReferences:['U1'],missing:[],warnings:[],glb:(await readFile(new URL('fixtures/embedded-native.glb',import.meta.url))).toString('base64')};
   opened.document.board.sourceSnapshot={kind:'kicad-snapshot',sourceHash:opened.sourceHash,boardId:opened.sourceHash,exportedAt:new Date().toISOString()};

@@ -194,6 +194,7 @@ impl HttpHandler for Routes {
                 return match result { Ok(v) => reply(Ok(v)), Err(e) => HttpReply::ok("application/json", json!({"ok":false,"error":e}).to_string().into_bytes()) };
             }
             if matches!(input["op"].as_str(), Some("discover" | "pair" | "snapshot")) { drop(slot); return reply(sync::operation(hub, &root, &input).await); }
+            if input["op"] == "font" { drop(slot); return reply(fonts::serve(hub, &root, &input).await); }
             if input["op"] == "package" { drop(slot); return reply(native::package(hub, &root, &input).await); }
             if input["op"] == "save" && crate::copy::on() { return reply(Err(Failure(FORBIDDEN, crate::copy::HOME_ONLY))); }
             tokio::task::spawn_blocking(move || {
@@ -338,7 +339,6 @@ fn operation(root: &Path, input: &Value) -> Result<Value> {
         boards.sort();
         return Ok(json!({"ok":true,"boards":boards,"truncated":remaining==0}));
     }
-    if op == "font" { return fonts::request(input["request"].as_str().unwrap_or("")); }
     if !matches!(op, "open" | "save") {
         return Err(Failure(BAD, "Unknown Overprint operation."));
     }
