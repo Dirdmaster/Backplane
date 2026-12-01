@@ -9,6 +9,10 @@ const inspect = (session, requestedSide) => {
     side,viewedSide:document.side,settings:{background:document.mask,silkscreen:document.silk,fabrication:document.fabrication,snapshot:document.board.sourceSnapshot || null},grid:session.editor.getPlacementGrid(side),
     artwork:document.artwork.map(({source,drawing,gold,library,...item})=>({...item,linked:!!library})) };
 };
+export function requireCurrentBoard(session,observed){
+ const snapshot=session.editor.getDocument().board.sourceSnapshot;
+ if(observed.sourceHash!==session.sourceHash || (observed.mode==='ipc' && snapshot?.boardId!=='ipc:'+observed.geometryHash) || (observed.mode==='saved' && snapshot?.boardId?.startsWith('ipc:')))throw Error('The KiCad board changed or disconnected. Wait for Silk to sync, then inspect again.');
+}
 export const applyCommand = async (session, command, save, signal) => {
   const {tool,args} = command;
   const guard=()=>{signal.throwIfAborted();if(Date.now()>=command.deadline)throw new Error('This artwork command expired. Inspect before retrying.');};
@@ -141,7 +145,7 @@ export function connectAgent(session, request, save, status) {
         if (!Number.isFinite(deadline) || deadline <= Date.now()) result={ok:false,error:'This artwork command expired. Inspect before retrying.'};
         else {
           const signal = AbortSignal.any([lifetime.signal,AbortSignal.timeout(Math.max(1,deadline-Date.now()))]);
-          try { session.agentBusy=true; await reconcileSession(session,request,signal); result = await applyCommand(session,command,save,signal); }
+          try { session.agentBusy=true; await reconcileSession(session,request,signal); requireCurrentBoard(session,await request(session.thread,{op:'observe',path:session.path},signal)); result = await applyCommand(session,command,save,signal); }
           catch(error) { result={ok:false,error:error.message,revision:revisionOf(session)}; }
           finally { session.agentBusy=false; }
         }

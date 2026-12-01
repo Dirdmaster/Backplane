@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyCommand, reconcileSession} from '../../assets/overprint/agent.js';
+import {applyCommand, reconcileSession, requireCurrentBoard} from '../../assets/overprint/agent.js';
 const signal=()=>new AbortController().signal;
 test('expired or stale commands cannot mutate artwork',async()=>{
  let calls=0;
@@ -43,4 +43,11 @@ test('editing saved text preserves its selected Google font',async(t)=>{
  const s={identity:'one',edits:0,saved:0,editor:{getDocument(){return {artwork:[{id:'text',drawing}]};},async editText(id,patch){changed=patch;s.edits++;return true;}}};
  const result=await applyCommand(s,{tool:'overprint_text',args:{id:'text',expected_revision:'one:0',text:'Changed'},deadline:Date.now()+1000},async()=>{},signal());
  assert.equal(result.ok,true);assert.deepEqual(changed.google,drawing.google);assert.equal(changed.content,'Changed');
+});
+
+test('visible AI commands refuse stale native geometry and disconnection',()=>{
+ const s={sourceHash:'disk',editor:{getDocument:()=>({board:{sourceSnapshot:{boardId:'ipc:old'}}})}};
+ assert.throws(()=>requireCurrentBoard(s,{sourceHash:'disk',mode:'ipc',geometryHash:'new'}),/sync/);
+ assert.throws(()=>requireCurrentBoard(s,{sourceHash:'disk',mode:'saved'}),/disconnected/);
+ assert.doesNotThrow(()=>requireCurrentBoard(s,{sourceHash:'disk',mode:'ipc',geometryHash:'old'}));
 });
