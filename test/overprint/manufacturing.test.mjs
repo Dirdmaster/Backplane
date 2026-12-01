@@ -20,12 +20,13 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
   assert.ok(files['fabrication/F_Cu.gbr']);assert.ok(Object.keys(files).some(n=>n.endsWith('.drl')));
   const manifest=JSON.parse(strFromU8(files['manifest.json']));assert.equal(manifest.format,'overprint-board');
   const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
-  let diskSource=before.toString(),savedDocument=null,revision=null;
+  let diskSource=before.toString(),savedDocument=null,revision=null,liveSource=null;
   server=createServer(async(req,res)=>{
    if(req.url.split('?')[0]==='/overprint' && req.method==='POST') {
     let raw='';for await(const b of req)raw+=b;const input=JSON.parse(raw);let result;
     if(input.op==='list') result={ok:true,boards:['board.kicad_pcb']};
     else if(input.op==='open') result={ok:true,path:'board.kicad_pcb',source:diskSource,sourceHash:hash(diskSource),revision,document:savedDocument};
+    else if(input.op==='observe') {const source=liveSource??diskSource,token=hash(source);result={ok:true,changed:input.token!==token,token,mode:liveSource?'ipc':'saved',source,sourceHash:hash(diskSource),geometryHash:token,revision};}
     else if(input.op==='save') {
      if(input.revision!==revision || input.sourceHash!==hash(diskSource)){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({ok:false,error:'Artwork changed in another session.'}));return;}
      savedDocument=input.document;revision=hash(JSON.stringify(savedDocument));result={ok:true,revision};
@@ -35,7 +36,7 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
    }
    if(req.url.startsWith('/overprint-pane/')) {
     const name=new URL(req.url,'http://localhost').pathname.slice('/overprint-pane/'.length)||'index.html';
-    const allowed=['index.html','pane.js','pane.css','agent.js','fonts.js','geometry.js','editor.js','theme.css'];
+    const allowed=['index.html','pane.js','pane.css','agent.js','board-sync.js','fonts.js','geometry.js','editor.js','theme.css'];
     if(!allowed.includes(name)){res.writeHead(404).end();return;}
     const file=name==='editor.js'?'build/overprint-assets/editor.js':name==='theme.css'?'assets/web/style.css':'assets/overprint/'+name;
     res.setHeader('Content-Type',name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript');res.end(await readFile(file));return;
@@ -65,6 +66,26 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
   });
   for(let i=0;i<100 && !savedDocument?.artwork.some(v=>v.name==='Orange');i++)await new Promise(r=>setTimeout(r,20));
   assert.ok(savedDocument?.artwork.some(v=>v.name==='Orange'));
+  const holesBefore=await page.locator('overprint-editor').evaluate(el=>JSON.stringify(el.controller.getDocument().board.holes));
+  liveSource=diskSource.replaceAll('(at 10 10)', '(at 12 10)');assert.notEqual(liveSource,diskSource);
+  await page.waitForFunction(before=>JSON.stringify(document.querySelector('overprint-editor').controller.getDocument().board.holes)!==before,holesBefore);
+  const liveArt=await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().artwork.find(v=>v.name==='Orange'));assert.equal(liveArt.x,15);assert.equal(liveArt.y,15);
+  const priorLive=liveSource;
+  liveSource=liveSource.replaceAll('(end 40 ', '(end 42 ').replaceAll('(start 40 ', '(start 42 ');
+  await page.waitForFunction(()=>document.querySelector('#canvas').inert);
+  await page.locator('#actions summary').click();await page.locator('#manufacture').click();
+  assert.match(await page.locator('#error-message').textContent(),/outline changed/);
+  assert.equal(await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().board.bounds.width),40);
+  liveSource=priorLive;
+  await page.waitForFunction(()=>!document.querySelector('#canvas').inert);
+  // A reopened unsaved snapshot must survive a disconnected native editor.
+  const captured=liveSource;liveSource=null;
+  await page.reload();await page.waitForFunction(()=>!!document.querySelector('overprint-editor')?.controller);
+  await page.waitForFunction(()=>document.querySelector('#error-message').textContent.includes('KiCad disconnected'));
+  const reopenedId=await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().board.sourceSnapshot.boardId);assert.equal(reopenedId,'ipc:'+hash(captured));
+  liveSource=captured;
+  // Keep the captured snapshot stable for the remaining export/phone cases.
+
   await page.locator('#actions summary').click();
   const downloading=page.waitForEvent('download');await page.locator('#manufacture').click();const downloaded=await downloading;
   assert.equal(downloaded.suggestedFilename(),'board.jlcpcb-colour.zip');const zipPath=join(dir,'ui.zip');await downloaded.saveAs(zipPath);
@@ -89,6 +110,7 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
   const recovery=await page.evaluate(()=>window.phoneDownloads.find(d=>d.share===false));assert.ok(recovery);assert.equal(JSON.parse(Buffer.from(recovery.data,'base64').toString()).mask,'#f56600');
   await page.unroute('**/overprint');assert.equal(await page.evaluate(()=>window.__backplaneSilk.close()),true);
   await page.setViewportSize({width:1280,height:720});await page.reload();await page.waitForFunction(()=>!!document.querySelector('overprint-editor')?.controller);
+  liveSource=null;
   diskSource=diskSource.replaceAll('(end 40 ', '(end 45 ').replaceAll('(start 40 ', '(start 45 ');
   await page.locator('#actions summary').click();await page.locator('#refresh').click();
   await page.locator('#confirm-bounds[open]').waitFor();await page.getByRole('button',{name:'Keep positions & refresh',exact:true}).click();

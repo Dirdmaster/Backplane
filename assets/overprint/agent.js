@@ -141,8 +141,9 @@ export function connectAgent(session, request, save, status) {
         if (!Number.isFinite(deadline) || deadline <= Date.now()) result={ok:false,error:'This artwork command expired. Inspect before retrying.'};
         else {
           const signal = AbortSignal.any([lifetime.signal,AbortSignal.timeout(Math.max(1,deadline-Date.now()))]);
-          try { await reconcileSession(session,request,signal); result = await applyCommand(session,command,save,signal); }
+          try { session.agentBusy=true; await reconcileSession(session,request,signal); result = await applyCommand(session,command,save,signal); }
           catch(error) { result={ok:false,error:error.message,revision:revisionOf(session)}; }
+          finally { session.agentBusy=false; }
         }
         if (!stopped) await call({op:'reply',id:command.id,result});
       } catch(error) {

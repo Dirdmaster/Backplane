@@ -54,7 +54,25 @@ and after export. KiCad 10 and its pcbnew Python module are required on the hub;
 upload/review at JLCPCB. Backplane's existing Buy it ordering service is unchanged.
 No order, payment or upload happens through Silk's export action.
 
-Live sync discovers the current plugin v3 on the hub's loopback ports 43190–43199.
+Silk automatically checks the selected board every 1.5 seconds while open. It uses
+Backplane's existing GUI IPC route and `SaveDocumentToString` for unsaved changes,
+without saving the PCB or starting another KiCad instance. If no editor is open,
+it follows the saved project board. The full document path is checked on both
+sides of capture. Closed-pane AI commands use the same native snapshot and reject
+changes arriving during execution. Native exports use that exact live snapshot,
+with freshness checks before and after generation.
+
+Changes refresh geometry while retaining artwork in millimetres. Outline bounds
+changes pause for explicit **Refresh PCB** confirmation. A refresh that cannot
+resolve previously included models pauses rather than dropping them; explicit
+refresh offers a backup. Closing/disconnecting KiCad preserves its last unsaved
+snapshot until reconnection or explicit refresh from disk. Network failures retry;
+late replies cannot replace a newly selected board. This is bounded IPC polling,
+not a push event subscription. It requires an IPC-capable Backplane KiCad editor
+for unsaved state; stock KiCad without that connection supplies saved files only.
+
+The optional Overprint plugin remains available for populated model packages.
+Plugin sync discovers the current plugin v3 on the hub's loopback ports 43190–43199.
 Enable Overprint sync in KiCad, choose its connection in Silk and approve in
 KiCad. Credentials stay in hub memory. Snapshot requests check board identity,
 size, hash, expiry and PCB/artwork revisions. The source PCB is not saved by sync.

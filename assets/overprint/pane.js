@@ -1,5 +1,6 @@
 import { createEditor, readBoard, registerEditor, exportManufacturingZip } from './editor.js';
 
+import { startBoardSync } from './board-sync.js';
 import { connectAgent } from './agent.js';
 import { configureFontBridge } from './fonts.js';
 import { losesComponentModels, retainMatchingModels, modelRefreshMessage } from './geometry.js';
@@ -116,6 +117,8 @@ async function open(path, force = false, backedUpEdits) {
   element.controller = editor;
   element.dataset.theme = document.documentElement.classList.contains('light') ? 'light' : 'dark';
   const current = { path, thread, editor, sourceHash: opened.sourceHash, revision: opened.revision, identity: crypto.randomUUID(), edits: 0, saved: 0, error: '', blocked, listeners: new Set() };
+  const provenance=editor.getDocument().board.sourceSnapshot;
+  current.liveMode=provenance?.boardId?.startsWith('ipc:')?'ipc':provenance?.boardId && provenance.boardId!==provenance.sourceHash?'plugin':'saved';
   current.unsubscribe = editor.subscribe(() => { current.edits++; if (!current.reconciling && !current.blocked) void flush(); });
   session = current;
   canvas.replaceChildren(element);
@@ -199,7 +202,7 @@ async function applyBoard(current, geometry, sourceHash, edits) {
   try { current.sourceHash = sourceHash; current.editor.replaceBoard(geometry, { allowBoundsChange: changed }); }
   catch (failure) { current.sourceHash = previousHash; throw failure; }
   finally { current.reconciling = false; }
-  current.blocked = ''; current.error = ''; canvas.inert = false;
+  current.blocked = ''; current.syncBlocked=false; current.error = ''; canvas.inert = false;
   if (!await flush()) throw new Error(current.error);
   status.textContent = losingModels ? 'Board refreshed. Previous models are in the artwork backup. Sync from KiCad to update the assembled preview.' : 'Board refreshed. Artwork positions preserved. Review outline, holes and clearances.';
   status.hidden = false;
@@ -209,8 +212,10 @@ async function refresh() {
   const current = session, edits = current.edits;
   const opened = await request({op:'open', path:current.path});
   if (opened.revision !== current.revision) throw new Error('Saved artwork changed. Back up & reopen before refreshing.');
-  const geometry = await readSource(opened, current.path);
-  await applyBoard(current, geometry, opened.sourceHash, edits);
+  const observed=await request({op:'observe',path:current.path});
+  const geometry = await readSource(observed.mode==='ipc'?observed:opened, current.path);
+  if(observed.mode==='ipc')geometry.sourceSnapshot.boardId='ipc:'+observed.geometryHash;
+  if(await applyBoard(current, geometry, opened.sourceHash, edits))current.liveMode=observed.mode || 'saved';
 }
 async function sync() {
   const current = session;
@@ -227,6 +232,7 @@ async function sync() {
   const geometry = await readBoard(decodePackage(result));
   geometry.sourceSnapshot = {kind:'kicad-snapshot', sourceHash:current.sourceHash, boardId:result.source.boardId, exportedAt:new Date().toISOString()};
   if (await applyBoard(current, geometry, current.sourceHash, edits)) {
+    current.liveMode='plugin';
     status.textContent = 'Unsaved KiCad snapshot captured. Artwork positions preserved. Review fit and clearances.';
     status.hidden = false;
   }
@@ -236,9 +242,12 @@ async function manufacture() {
   if (current.blocked) throw new Error(current.blocked);
   if (!await flush()) throw new Error(current.error || 'Save artwork before exporting.');
   const edits = current.edits;
-  const scope = {path:current.path, sourceHash:current.sourceHash, revision:current.revision};
+  const boardId=current.editor.getDocument().board.sourceSnapshot?.boardId;
+  const geometryHash=boardId?.startsWith('ipc:')?boardId.slice(4):undefined;
+  const scope = {path:current.path, sourceHash:current.sourceHash, revision:current.revision,geometryHash};
   const verify = async () => {
     const disk = await request({op:'open', path:current.path});
+    if(geometryHash){const live=await request({op:'observe',path:current.path});if(live.mode!=='ipc' || live.geometryHash!==geometryHash)throw Error('KiCad changed. Wait for Silk to sync before exporting.');}
     if (session !== current || current.edits !== edits || disk.sourceHash !== scope.sourceHash || disk.revision !== scope.revision) throw new Error('Board or artwork changed during export. Export again for the current version.');
   };
   await verify();
@@ -269,9 +278,37 @@ async function checkpoint() {
 window.__backplaneSilk = {
   checkpoint,
   async close() {
+    stopBoardSync();
     session?.disconnect?.();
     const saved = await checkpoint();
     session?.unsubscribe?.(); session?.editor.destroy();
     return saved;
   },
 };
+
+const stopBoardSync=startBoardSync({
+ current:()=>session,request,
+ ready:current=>!busy && !pendingSave && !current.agentBusy && !current.reconciling,
+ report:message=>showError(message),
+ async apply(current,result,signal){
+  if(result.revision!==current.revision)throw Error('Saved artwork changed in another session. Back up & reopen before syncing.');
+  const old=current.editor.getDocument().board;
+  const previous=old.sourceSnapshot;
+  if(previous?.sourceHash===result.sourceHash && (previous.boardId==='ipc:'+result.geometryHash || previous.boardId===result.geometryHash || (result.mode==='saved' && previous.boardId===result.sourceHash))){if(current.syncBlocked){current.blocked='';current.syncBlocked=false;canvas.inert=false;showError();}return true;}
+  const edits=current.edits;
+  const geometry=await readSource({...result,source:result.source},current.path);
+  geometry.sourceSnapshot.boardId=result.geometryHash;
+  if(result.mode==='ipc')geometry.sourceSnapshot.boardId='ipc:'+result.geometryHash;
+  signal.throwIfAborted();
+  if(session!==current || current.edits!==edits || busy || pendingSave || current.agentBusy)return false;
+  if(losesComponentModels(old,geometry)){current.blocked=modelRefreshMessage;current.syncBlocked=true;canvas.inert=true;showError(modelRefreshMessage);return true;}
+  if(boundsChanged(old.bounds,geometry.bounds)){
+   current.blocked='PCB outline changed. Refresh PCB to review the new bounds. Your artwork is preserved.';current.syncBlocked=true;canvas.inert=true;showError(current.blocked);
+   return true;
+  }
+  await applyBoard(current,geometry,result.sourceHash,edits);
+  status.textContent=result.mode==='ipc'?'Live board synced from Backplane KiCad.':'Saved board synced.';status.hidden=false;
+  return true;
+ }
+});
+window.addEventListener('pagehide',stopBoardSync,{once:true});

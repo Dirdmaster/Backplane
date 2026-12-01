@@ -126,7 +126,19 @@ pub(super) async fn package(hub: &Hub, root: &Path, input: &Value) -> Result<Val
     let before = opened(root, input).await?;
     fresh(&before, input)?;
     let home = hub.cfg.home.clone();
-    let source = before["source"]
+    let live = if input["geometryHash"].is_string() {
+        let snapshot = super::observe::observe(hub, root, &json!({"path":input["path"]})).await?;
+        if snapshot["mode"] != "ipc" || snapshot["geometryHash"] != input["geometryHash"] {
+            return Err(Failure(
+                CONFLICT,
+                "The live KiCad board changed. Wait for Silk to sync before exporting.",
+            ));
+        }
+        Some(snapshot)
+    } else {
+        None
+    };
+    let source = live.as_ref().unwrap_or(&before)["source"]
         .as_str()
         .ok_or(Failure(BAD, "The PCB source is unavailable."))?
         .to_string();
@@ -164,6 +176,15 @@ pub(super) async fn package(hub: &Hub, root: &Path, input: &Value) -> Result<Val
         ));
     }
     fresh(&opened(root, input).await?, &before)?;
+    if let Some(snapshot) = live {
+        let after = super::observe::observe(hub, root, &json!({"path":input["path"]})).await?;
+        if after["mode"] != snapshot["mode"] || after["geometryHash"] != snapshot["geometryHash"] {
+            return Err(Failure(
+                CONFLICT,
+                "KiCad changed during export. Sync and export again.",
+            ));
+        }
+    }
     Ok(
         json!({"ok":true,"package":STANDARD.encode(&bytes),"sha256":digest(&bytes),"sourceHash":before["sourceHash"],"revision":before["revision"]}),
     )

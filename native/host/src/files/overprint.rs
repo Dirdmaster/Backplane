@@ -22,6 +22,8 @@ mod broker;
 mod fonts;
 #[path = "overprint_native.rs"]
 mod native;
+#[path = "overprint_observe.rs"]
+mod observe;
 #[path = "overprint_sync.rs"]
 mod sync;
 #[path = "overprint_tools.rs"]
@@ -91,6 +93,7 @@ impl HttpHandler for Pane {
                 }
                 "/overprint-pane/pane.css" => ("text/css; charset=utf-8", include_bytes!("../../../../assets/overprint/pane.css")),
                 "/overprint-pane/pane.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/pane.js")),
+                "/overprint-pane/board-sync.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/board-sync.js")),
                 "/overprint-pane/geometry.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/geometry.js")),
                 "/overprint-pane/agent.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/agent.js")),
                 "/overprint-pane/background.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/background.js")),
@@ -194,6 +197,7 @@ impl HttpHandler for Routes {
                 return match result { Ok(v) => reply(Ok(v)), Err(e) => HttpReply::ok("application/json", json!({"ok":false,"error":e}).to_string().into_bytes()) };
             }
             if matches!(input["op"].as_str(), Some("discover" | "pair" | "snapshot")) { drop(slot); return reply(sync::operation(hub, &root, &input).await); }
+            if input["op"] == "observe" { drop(slot); return reply(observe::observe(hub, &root, &input).await); }
             if input["op"] == "font" { drop(slot); return reply(fonts::serve(hub, &root, &input).await); }
             if input["op"] == "package" { drop(slot); return reply(native::package(hub, &root, &input).await); }
             if input["op"] == "save" && crate::copy::on() { return reply(Err(Failure(FORBIDDEN, crate::copy::HOME_ONLY))); }

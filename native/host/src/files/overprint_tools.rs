@@ -90,10 +90,14 @@ impl ToolSet for Tools {
                     ),
                 };
             }
-            let opened = match storage(root.clone(), json!({"op":"open","path":path})).await {
+            let mut opened = match storage(root.clone(), json!({"op":"open","path":path})).await {
                 Ok(v) => v,
                 Err(e) => return fail(e),
             };
+            let observed = match super::observe::observe(&self.0, &root, &json!({"path":path})).await { Ok(v)=>v, Err(e)=>return fail(e.1) };
+            opened["source"]=observed["source"].clone();
+            opened["geometryHash"]=observed["geometryHash"].clone();
+            opened["mode"]=observed["mode"].clone();
             let output = match background(&self.0, thread, name, a, &opened, deadline).await {
                 Ok(v) => v,
                 Err(e) => return fail(e),
@@ -103,10 +107,13 @@ impl ToolSet for Tools {
                 if !output["document"].is_object() {
                     return fail("The artwork executor returned no document.");
                 }
+                let latest=match super::observe::observe(&self.0,&root,&json!({"path":path})).await {Ok(v)=>v,Err(e)=>return fail(e.1)};
+                if latest["geometryHash"]!=opened["geometryHash"] || latest["mode"]!=opened["mode"] {return fail("KiCad changed during this command. Inspect again before retrying.");}
                 let saved=match storage(root,json!({"op":"save","path":path,"sourceHash":opened["sourceHash"],"revision":opened["revision"],"document":output["document"]})).await {Ok(v)=>v,Err(e)=>return fail(e)};
                 result["revision"] = json!(format!(
-                    "background:{}:{}:0",
+                    "background:{}:{}:{}:0",
                     opened["sourceHash"].as_str().unwrap_or(""),
+                    opened["geometryHash"].as_str().unwrap_or(""),
                     saved["revision"].as_str().unwrap_or("empty")
                 ));
             }

@@ -1409,7 +1409,7 @@ pub fn pro_of(path: &str) -> String {
 pub fn patient_of(type_: &str) -> bool { is_read(type_) || (type_.starts_with("kiapi.backplane.plan.") && !type_.ends_with(".ApprovePlan")) }
 pub fn is_read(type_: &str) -> bool {
     let name = type_.rsplit('.').next().unwrap_or(type_);
-    name.starts_with("Get") || name == "Ping"
+    name.starts_with("Get") || name == "Ping" || name == "SaveDocumentToString"
 }
 /// A simulation's own commands (kicad/ksim.rs): starting a run and stopping one. A class of their own, not reads: a run changes no
 /// document, so it takes no document lock and needs no snapshot (agents/design.rs `kicad_gate`, snapguard), but it does occupy the
