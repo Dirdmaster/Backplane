@@ -293,7 +293,8 @@ impl Drop for SaveLock {
 }
 
 fn operation(root: &Path, input: &Value) -> Result<Value> {
-    let root = platform::canonicalize(root).map_err(io_error)?;
+    let design = super::kicad::canonical::design_root(&root.to_string_lossy());
+    let root = platform::canonicalize(Path::new(&design)).map_err(io_error)?;
     let op = input["op"].as_str().unwrap_or("");
     if op == "list" {
         let mut boards = Vec::new();
@@ -401,6 +402,27 @@ mod tests {
             std::env::temp_dir().join(format!("bp-overprint-{:x}", u64::from_ne_bytes(nonce)));
         fs::create_dir(&root).unwrap();
         SaveLock(root)
+    }
+
+    #[test]
+    fn hardware_worktree_uses_the_canonical_board_and_sidecar() {
+        let fixture = fixture();
+        let main = &fixture.0;
+        let lane = main.join(".backplane/worktrees/code-lane");
+        fs::create_dir_all(&lane).unwrap();
+        fs::write(main.join("board.kicad_pcb"), b"canonical board").unwrap();
+        fs::write(lane.join("board.kicad_pcb"), b"stale code copy").unwrap();
+        let opened = operation(&lane, &json!({"op":"open","path":"board.kicad_pcb"})).unwrap();
+        assert_eq!(opened["source"], "canonical board");
+        let saved = operation(&lane, &json!({"op":"save","path":"board.kicad_pcb", "sourceHash":opened["sourceHash"], "revision":null,
+            "document":{"version":1,"board":{},"side":"front","artwork":[]}})).unwrap();
+        assert_eq!(saved["ok"], true);
+        assert!(main.join("board.overprint").exists());
+        assert!(!lane.join("board.overprint").exists());
+        assert_eq!(fs::read(lane.join("board.kicad_pcb")).unwrap(), b"stale code copy");
+        fs::remove_file(main.join("board.overprint")).unwrap();
+        fs::remove_file(main.join("board.kicad_pcb")).unwrap();
+        fs::remove_dir_all(main.join(".backplane")).unwrap();
     }
 
     #[test]

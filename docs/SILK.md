@@ -1,7 +1,8 @@
 # Silk in Backplane
 
 Silk opens the Overprint SDK inside the GPUI workspace. The hub reads the
-selected local thread's KiCad boards and saves artwork to a sibling
+selected local thread's canonical KiCad boards in the main hardware checkout,
+even when the thread's code uses a worktree, and saves artwork to a sibling
 `.overprint` file. It checks both the source and artwork revisions before
 replacing the sidecar. Bring the board and sidecar together when copying a
 project into a different worktree.
