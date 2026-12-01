@@ -70,7 +70,13 @@ function flush() {
   return pendingSave;
 }
 
-const readSource = (opened, path) => readBoard(new File([opened.source], path.split('/').at(-1)));
+const readSource = async (opened, path) => ({
+  ...await readBoard(new File([opened.source], path.split('/').at(-1))),
+  sourceSnapshot: {
+    kind: 'kicad-snapshot', sourceHash: opened.sourceHash,
+    boardId: opened.sourceHash, exportedAt: new Date().toISOString(),
+  },
+});
 
 async function open(path) {
   if (!await flush()) return;
