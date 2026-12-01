@@ -30,6 +30,18 @@ final class DDownloads {
         start(route: "/files/get", query: [URLQueryItem(name: "thread", value: thread), URLQueryItem(name: "path", value: path)], name: (path as NSString).lastPathComponent, size: -1)
     }
 
+    /// An editor export or recovery checkpoint, retained in the same download strip as hub files.
+    func local(_ bytes: Data, name: String, share: Bool) throws {
+        let name = FileFetch.safeName(name), key = "silk:" + UUID().uuidString
+        let folder = Self.dir(key).appendingPathComponent("f")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(name)
+        try bytes.write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        put(Row(id: key, name: name, have: Int64(bytes.count), total: Int64(bytes.count), state: .done, file: file))
+        if share { Self.present(file) }
+    }
+
     func start(route: String, query: [URLQueryItem], name given: String, size: Int64) {
         let name = FileFetch.safeName(given)
         let key = route + "?" + query.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")

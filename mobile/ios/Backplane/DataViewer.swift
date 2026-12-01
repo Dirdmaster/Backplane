@@ -139,7 +139,7 @@ extension DataClient {
     func screenBytes(_ thread: String) async -> Data? { await fetch("/bots/\(thread)/screen.jpg") }
 }
 
-private let tabs = ["Board", "Schematic", "3D", "Gerbers", "Split", "Mech", "Files", "Diff", "Review", "Browser"]
+private let tabs = ["Board", "Silk", "Schematic", "3D", "Gerbers", "Split", "Mech", "Files", "Diff", "Review", "Browser"]
 
 /// The Viewer the Metal view wants, with the defaults the hub's own view would send; only what the data app decides (layers, the picked piece) varies.
 private func plainViewer(open: String, source: String, picked: String, off: UInt32, dim: UInt32, lift: Int, light: Bool = false) -> Viewer? {
@@ -412,6 +412,7 @@ struct DataViewerView: View {
                     }
                 // unknown files (no hub yet) still open the 3D view: it shows the model it showed last
                 case "3D": DataPlotTab(client: client, thread: thread, kind: "3d", path: board?.pcb ?? "", has: files == nil || !(files?.pcb ?? "").isEmpty || board != nil, none: "No board in this project yet")
+                case "Silk": DataSilkTab(client: client, thread: thread.id, path: board?.pcb ?? files?.pcb ?? "")
                 case "Gerbers": DataPlotTab(client: client, thread: thread, kind: "gerbers", path: "", has: true, none: "No Gerber files in this project yet")
                 case "Split": DataSplitTab(client: client, thread: thread, files: files, board: board)
                 case "Diff": DataDiffTab(client: client, thread: thread)

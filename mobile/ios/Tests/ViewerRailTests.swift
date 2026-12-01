@@ -317,5 +317,10 @@ check(ViewerRail.railTarget(threadId: "t1", hasProjectRail: true) == .thread("t1
 let (skewState, _) = ProjectRailState().beginRequest(projectId: "p1", hasRail: false)
 check(skewState.status == .noFeature && skewState.strip(hasRail: false, gerbersSupported: false, hasBoards: true).map(\.tab) == ["Board", "Schematic", "3D", "Files"], "without rail.project, project strip falls back to card.boards + Files")
 
+let silk = ViewerRail.phoneTabs([DViewerRailEntry(id: "overprint", label: "silk", group: "design", state: "off")], gerbersSupported: false)
+check(silk.first?.tab == "Silk", "Silk hub rail maps to native viewer")
+check(!ViewerRail.watchesPlot("Silk"), "Silk does not retain a plot watch")
+check(DViewerRailHas(board: true, schematic: false, mech: false, gerbers: false, silk: true).available("Silk"), "bundled Silk available")
+check(!DViewerRailHas(board: true, schematic: false, mech: false, gerbers: false, silk: false).available("Silk"), "missing Silk unavailable")
 print("viewer-rail: \(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

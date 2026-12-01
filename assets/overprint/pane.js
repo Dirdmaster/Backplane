@@ -134,23 +134,37 @@ board.addEventListener('change', () => {
   if (path) void run(() => open(path));
 });
 retry.addEventListener('click', () => { void flush(); });
-function backup() {
-  const blob = new Blob([JSON.stringify(session.editor.getDocument())], { type: 'application/json' });
+async function deliver(blob, name, share = true) {
+  const native = window.webkit?.messageHandlers?.silk || window.BackplaneSilk;
+  if (native) {
+    if (blob.size > 20 * 1024 * 1024) throw new Error('Downloads are limited to 20 MB.');
+    const data = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(blob); });
+    const accepted = window.webkit?.messageHandlers?.silk
+      ? await native.postMessage({name, mime:blob.type, data, share})
+      : native.download(name, blob.type, data, share);
+    if (!accepted) throw new Error('The phone could not save this download. Your artwork is still open.');
+    return;
+  }
   const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = session.path.split('/').at(-1).replace(/\.kicad_pcb$/, '.overprint');
-  link.click();
+  const link = document.createElement('a'); link.href = url; link.download = name; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-download.addEventListener('click', backup);
+async function backup(share = true) {
+  const blob = new Blob([JSON.stringify(session.editor.getDocument())], {type:'application/json'});
+  await deliver(blob, session.path.split('/').at(-1).replace(/\.kicad_pcb$/, '.local-backup.overprint'), share);
+}
+download.addEventListener('click', () => { void run(() => backup()); });
 window.addEventListener('beforeunload', event => {
   if (session && session.saved !== session.edits) event.preventDefault();
 });
 void run(async () => {
   const { boards } = await request({ op: 'list' });
   for (const path of boards) board.add(new Option(path, path));
-  if (boards.length === 1) await open(boards[0]);
+  const preferred = new URL(location.href).searchParams.get('path');
+  const selected = boards.includes(preferred) ? preferred : boards.filter(path => preferred?.endsWith('/'+path));
+  if (typeof selected === 'string') await open(selected);
+  else if (selected.length === 1) await open(selected[0]);
+  else if (boards.length === 1) await open(boards[0]);
   else if (boards.length > 1) boardChoice.hidden = false;
   else {
     status.textContent = 'No KiCad PCBs in this thread folder.';
@@ -226,10 +240,27 @@ async function manufacture() {
   }
   const bytes = await exportManufacturingZip(composition);
   await verify();
-  const url = URL.createObjectURL(new Blob([bytes], {type:'application/zip'}));
-  const link = document.createElement('a'); link.href = url; link.download = current.path.split('/').at(-1).replace(/\.kicad_pcb$/, '.jlcpcb-colour.zip'); link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await deliver(new Blob([bytes], {type:'application/zip'}), current.path.split('/').at(-1).replace(/\.kicad_pcb$/, '.jlcpcb-colour.zip'));
 }
-for (const [id, action] of [['refresh',refresh],['sync',sync],['manufacture',manufacture],['backup',backup],['reopen',async () => { backup(); const current=session, edits=current.edits; if(pendingSave) await pendingSave; await open(current.path,true,edits); }]]) {
+for (const [id, action] of [['refresh',refresh],['sync',sync],['manufacture',manufacture],['backup',() => backup()],['reopen',async () => { await backup(); const current=session, edits=current.edits; if(pendingSave) await pendingSave; await open(current.path,true,edits); }]]) {
   document.querySelector('#'+id).addEventListener('click', () => { actions.open = false; void run(action); });
 }
+
+let checkpointing;
+async function checkpoint() {
+  if (checkpointing) return checkpointing;
+  checkpointing = (async () => {
+    if (session && session.edits !== session.saved && (window.webkit?.messageHandlers?.silk || window.BackplaneSilk)) await backup(false);
+    return flush();
+  })().finally(() => { checkpointing = undefined; });
+  return checkpointing;
+}
+window.__backplaneSilk = {
+  checkpoint,
+  async close() {
+    session?.disconnect?.();
+    const saved = await checkpoint();
+    session?.unsubscribe?.(); session?.editor.destroy();
+    return saved;
+  },
+};

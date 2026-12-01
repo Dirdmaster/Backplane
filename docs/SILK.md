@@ -59,9 +59,15 @@ Artwork keeps its millimetre coordinates; changed bounds require confirmation.
 Pairing is scoped to the selected session and matching board name. Choose the
 correct native board when different projects have the same board filename.
 
-Native phone launch is the remaining surface slice. Responsive browser layout
-alone does not verify native iOS/Android integration. Exported files still need
-fabricator preview and physical validation.
+Native iOS and Android clients expose the hub's **silk** rail entry. The editor
+loads from the authenticated hub, follows the selected board and theme, and uses
+the platform SVG picker. ZIP exports and artwork backups enter the existing
+native download/share UI. Dirty work gets a native recovery backup before a
+background/close checkpoint; the editor remains alive while its save completes.
+Recovery files remain in the app's download cache, so save important backups to
+Files/Downloads. Native iOS and Android builds and their automated policy/rail
+checks are qualified locally. Physical phone interaction is not yet verified.
+Exported files still need fabricator preview and physical validation.
 
 Focused checks: `node --test test/overprint/*.test.mjs` (real Chrome required for
 the background test), and `scripts/cargo-q test --offline --bin backplane-hub

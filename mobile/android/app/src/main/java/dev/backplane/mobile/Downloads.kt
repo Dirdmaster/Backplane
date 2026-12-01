@@ -126,6 +126,18 @@ object Downloads {
     fun retry(key: String) { val r = rows.firstOrNull { it.key == key } ?: return; val c = ctx ?: return
         val (route, query) = asks[key] ?: return; start(c, route, query, r.name, r.total, r.folder) }
 
+    /** An editor ZIP or recovery checkpoint, using the existing download strip and sharing. */
+    fun storeLocal(c: Context, bytes: ByteArray, given: String, share: Boolean): DownloadRow {
+        val name = FileFetch.safeName(given)
+        val key = "silk:" + java.util.UUID.randomUUID().toString()
+        val files = File(dirOf(c, key), "f").apply { mkdirs() }
+        val file = File(files, name); file.writeBytes(bytes)
+        file.setReadable(false, false); file.setReadable(true, true)
+        if (share) saveToDownloads(c, file)
+        return DownloadRow(key, name, bytes.size.toLong(), bytes.size.toLong(), DownloadRow.State.DONE, file = file)
+    }
+    fun showLocal(c: Context, row: DownloadRow, share: Boolean) { put(row); if (share) send(c, row) }
+
     private fun put(r: DownloadRow) { val i = rows.indexOfFirst { it.key == r.key }; if (i >= 0) rows[i] = r else rows.add(r) }
     private suspend fun show(r: DownloadRow) = withContext(Dispatchers.Main) { put(r) }
 

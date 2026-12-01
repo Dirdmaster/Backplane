@@ -69,6 +69,26 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
   const downloading=page.waitForEvent('download');await page.locator('#manufacture').click();const downloaded=await downloading;
   assert.equal(downloaded.suggestedFilename(),'board.jlcpcb-colour.zip');const zipPath=join(dir,'ui.zip');await downloaded.saveAs(zipPath);
   assert.ok(Object.keys(unzipSync(await readFile(zipPath))).some(n=>n.endsWith('.FCTS')));
+  await page.addInitScript(() => {
+    window.phoneDownloads=[];
+    window.BackplaneSilk={download(name,mime,data,share){window.phoneDownloads.push({name,mime,data,share});return true;}};
+  });
+  await page.setViewportSize({width:390,height:844});await page.reload();
+  await page.waitForFunction(()=>!!document.querySelector('overprint-editor')?.controller);
+  const count=await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().artwork.length);
+  await page.getByLabel('Choose SVG graphic',{exact:true}).setInputFiles({name:'phone.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path fill="#3399ff" d="M0 0h10v10H0z"/></svg>')});
+  await page.waitForFunction(n=>document.querySelector('overprint-editor').controller.getDocument().artwork.length>n,count);
+  await page.locator('#actions summary').click();await page.locator('#manufacture').click();
+  await page.waitForFunction(()=>window.phoneDownloads.length>0);
+  const phoneDownload=await page.evaluate(()=>window.phoneDownloads[0]);assert.equal(phoneDownload.name,'board.jlcpcb-colour.zip');assert.equal(phoneDownload.share,true);
+  assert.ok(Object.keys(unzipSync(Buffer.from(phoneDownload.data,'base64'))).some(n=>n.endsWith('.FCTS')));
+  await mkdir('build/test-artifacts',{recursive:true});await page.screenshot({path:'build/test-artifacts/silk-phone.png'});
+  await page.route('**/overprint',route=>route.request().postDataJSON()?.op==='save'?route.abort():route.continue());
+  await page.locator('overprint-editor').evaluate(el=>el.controller.setMaskColor('#f56600'));
+  assert.equal(await page.evaluate(()=>window.__backplaneSilk.checkpoint()),false);
+  const recovery=await page.evaluate(()=>window.phoneDownloads.find(d=>d.share===false));assert.ok(recovery);assert.equal(JSON.parse(Buffer.from(recovery.data,'base64').toString()).mask,'#f56600');
+  await page.unroute('**/overprint');assert.equal(await page.evaluate(()=>window.__backplaneSilk.close()),true);
+  await page.setViewportSize({width:1280,height:720});await page.reload();await page.waitForFunction(()=>!!document.querySelector('overprint-editor')?.controller);
   diskSource=diskSource.replaceAll('(end 40 ', '(end 45 ').replaceAll('(start 40 ', '(start 45 ');
   await page.locator('#actions summary').click();await page.locator('#refresh').click();
   await page.locator('#confirm-bounds[open]').waitFor();await page.getByRole('button',{name:'Keep positions & refresh',exact:true}).click();

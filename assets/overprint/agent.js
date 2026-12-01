@@ -118,6 +118,7 @@ export function connectAgent(session, request, save, status) {
     while (!stopped) {
       try {
         if (!connected) {
+          await reconcileSession(session,request,lifetime.signal);
           const connection=await call({op:'connect',revision:session.revision});
           if (connection.reopen) {
             await reconcileSession(session,request,lifetime.signal);

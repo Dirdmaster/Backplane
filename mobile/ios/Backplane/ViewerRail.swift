@@ -50,9 +50,10 @@ struct DViewerRailHas: Decodable, Equatable {
     var schematic: Bool
     var mech: Bool
     var gerbers: Bool
-    enum CodingKeys: String, CodingKey { case board, schematic, mech, gerbers }
-    init(board: Bool, schematic: Bool, mech: Bool, gerbers: Bool) {
-        self.board = board; self.schematic = schematic; self.mech = mech; self.gerbers = gerbers
+    var silk: Bool
+    enum CodingKeys: String, CodingKey { case board, schematic, mech, gerbers; case silk = "overprint" }
+    init(board: Bool, schematic: Bool, mech: Bool, gerbers: Bool, silk: Bool? = nil) {
+        self.board = board; self.schematic = schematic; self.mech = mech; self.gerbers = gerbers; self.silk = silk ?? board
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -60,6 +61,7 @@ struct DViewerRailHas: Decodable, Equatable {
         schematic = (try? c.decode(Bool.self, forKey: .schematic)) ?? false
         mech = (try? c.decode(Bool.self, forKey: .mech)) ?? false
         gerbers = (try? c.decode(Bool.self, forKey: .gerbers)) ?? false
+        silk = (try? c.decode(Bool.self, forKey: .silk)) ?? board
     }
     func available(_ tab: String) -> Bool {
         switch tab {
@@ -68,6 +70,7 @@ struct DViewerRailHas: Decodable, Equatable {
         case "Split": return board && schematic
         case "Mech": return mech
         case "Gerbers": return gerbers
+        case "Silk": return board && silk
         default: return true
         }
     }
@@ -427,6 +430,7 @@ final class ViewerRailController {
 enum ViewerRail {
     private static let idToTab: [String: String] = [
         "board": "Board",
+        "overprint": "Silk",
         "schematic": "Schematic",
         "3d": "3D",
         "gerbers": "Gerbers",

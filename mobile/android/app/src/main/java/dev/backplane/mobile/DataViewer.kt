@@ -69,7 +69,7 @@ import kotlin.math.abs
 
 // The viewer over a thread (the desktop's right rail): Board, Schematic, 3D, Mech, Files and Browser, on the data/1 viewer requests (native/host/src/data/ext.rs).
 // Plots and models arrive as the hub's own binary frames and are drawn by the app's GPU view (PlotStore, PlotSurface: pinch, pan, orbit, tap to inspect).
-private val tabs = listOf("Board", "Schematic", "3D", "Gerbers", "Split", "Mech", "Files", "Diff", "Review", "Browser")
+private val tabs = listOf("Board", "Silk", "Schematic", "3D", "Gerbers", "Split", "Mech", "Files", "Diff", "Review", "Browser")
 /** A tab's name on screen (the list above holds its id: tags, links and the debug intent use it). */
 private fun tabLabel(t: String) = when (t) { "Board" -> Msg.viewer_board; "Schematic" -> Msg.viewer_schematic; "3D" -> Msg.viewer_solid; "Gerbers" -> Msg.gpui_gerbers; "Split" -> Msg.android_viewer_split; "Mech" -> Msg.viewer_mech; "Files" -> Msg.viewer_files; "Diff" -> Msg.viewer_diff; "Review" -> Msg.viewer_review; "Browser" -> Msg.bots_tab_browser; else -> t }
 
@@ -392,6 +392,7 @@ fun ViewerScreen(thread: DThread, file: String = "", line: Int = 0, back: () -> 
                     }
                 }
                 "3D" -> PlotTab(thread, "3d", board?.pcb.orEmpty(), files == null || files?.pcb.orEmpty().isNotEmpty() || board != null, Msg.android_viewer_noboard)
+                "Silk" -> SilkTab(thread.id, board?.pcb?.ifEmpty { files?.pcb.orEmpty() } ?: files?.pcb.orEmpty())
                 "Gerbers" -> PlotTab(thread, "gerbers", "", true, Msg.gpui_panestate_empty_gerbers)
                 "Split" -> SplitTab(thread, files, board)
                 "Diff" -> DiffTab(thread)

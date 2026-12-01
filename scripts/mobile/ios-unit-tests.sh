@@ -114,6 +114,8 @@ run solidcraft-web-policy SolidCraftWebPolicyTests.swift "" SolidCraftWebPolicy.
 run composer-sizing ComposerSizingTests.swift "" ComposerSizing.swift
 run snapshot-store SnapshotStoreTests.swift "" SnapshotStore.swift DataModels.swift HomeModel.swift WireJSON.swift FileFetch.swift ThreadGroups.swift TermModels.swift Outbox.swift Copyable.swift ../Shared/Tr.swift ../Shared/TrCatalog.swift
 
+run silk-web-policy SilkWebPolicyTests.swift "" SilkWebPolicy.swift
+
 wait
 
 rc=0

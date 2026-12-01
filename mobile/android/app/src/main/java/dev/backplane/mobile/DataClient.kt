@@ -1957,6 +1957,14 @@ object DataClient {
         val origin = Pairing.http(l, "", "", token = false)?.trimEnd('/') ?: return null
         return Triple(url, origin, tok)
     }
+    fun silkWebLaunch(tid: String, path: String, light: Boolean): Triple<String, String, String>? {
+        val l = link ?: return null
+        val token = Pairing.token(l)?.takeIf { it.isNotEmpty() } ?: return null
+        val query = "thread=" + android.net.Uri.encode(tid) + "&path=" + android.net.Uri.encode(path) + "&theme=" + (if (light) "light" else "dark")
+        val url = Pairing.http(l, "/overprint-pane/", query, token = false) ?: return null
+        val origin = Pairing.http(l, "", "", token = false)?.trimEnd('/') ?: return null
+        return Triple(url, origin, token)
+    }
     suspend fun browser(tid: String, op: String, extra: JSONObject.() -> Unit = {}) { call("browser", JSONObject().put("thread", tid).put("op", op).apply(extra)) }
     private fun httpGet(path: String, query: String): ByteArray? = runCatching {
         val l = link ?: return null
