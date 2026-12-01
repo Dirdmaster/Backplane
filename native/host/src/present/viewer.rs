@@ -1832,6 +1832,7 @@ pub fn viewer_json_with_defer(st: &State, template: &Value, session: &Value, def
             |m| m.has_parts,
         );
         let input = rail::RailInput {
+            silk: !no_project && sources.board && crate::files::overprint::SDK.is_some(),
             board: !no_project && sources.board, schematic: !no_project && sources.schematic,
             mech: !no_project && (sources.mech || mech_has_parts),
             gerbers: !no_project && v["hasGerbers"].as_bool().unwrap_or(sources.gerbers),

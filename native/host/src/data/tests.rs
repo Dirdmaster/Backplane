@@ -1143,7 +1143,7 @@ async fn viewer_rail_returns_hub_rail_for_local_and_far_threads() {
     assert_eq!(r["ok"], true);
     assert_eq!(r["result"]["mode"], "viewer");
     let expected_local = serde_json::to_value(rail(RailInput {
-        board: src.board, schematic: src.schematic, mech: src.mech, gerbers: src.gerbers,
+        silk: src.board && crate::files::overprint::SDK.is_some(), board: src.board, schematic: src.schematic, mech: src.mech, gerbers: src.gerbers,
         simulation: false, altium: src.altium, page: "files", diff: false, no_project: false, ..Default::default()
     })).unwrap();
     assert_eq!(r["result"]["rail"], expected_local);
@@ -1158,7 +1158,7 @@ async fn viewer_rail_returns_hub_rail_for_local_and_far_threads() {
     let rd = ask(&mut ws, 2, "viewer.rail", json!({"thread":"t1","page":"files","diff":true})).await;
     assert_eq!(rd["ok"], true);
     let expected_diff = serde_json::to_value(rail(RailInput {
-        board: src.board, schematic: src.schematic, mech: src.mech, gerbers: src.gerbers,
+        silk: src.board && crate::files::overprint::SDK.is_some(), board: src.board, schematic: src.schematic, mech: src.mech, gerbers: src.gerbers,
         simulation: false, altium: src.altium, page: "files", diff: true, no_project: false, ..Default::default()
     })).unwrap();
     assert_eq!(rd["result"]["rail"], expected_diff);
@@ -1168,7 +1168,7 @@ async fn viewer_rail_returns_hub_rail_for_local_and_far_threads() {
     assert_eq!(rf["ok"], true);
     assert_eq!(rf["result"]["mode"], "viewer");
     let expected_far = serde_json::to_value(rail(RailInput {
-        board: true, schematic: true, mech: true, gerbers: false,
+        silk: false, board: true, schematic: true, mech: true, gerbers: false,
         simulation: false, altium: false, page: "board", diff: false, no_project: false, ..Default::default()
     })).unwrap();
     assert_eq!(rf["result"]["rail"], expected_far);

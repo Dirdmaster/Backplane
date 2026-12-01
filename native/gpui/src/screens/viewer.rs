@@ -1452,8 +1452,8 @@ pub fn page(#[cfg(feature = "cef")] overprint: Option<&Result<Entity<crate::view
     if open == "overprint" && !diff_on {
         return div().size_full().child(match overprint {
             Some(Ok(pane)) => pane.clone().into_any_element(),
-            Some(Err(message)) => status_row(light, message, None),
-            None => status_row(light, &trs("Opening Overprint…"), None),
+            Some(Err(message)) => pane_body_state(light, &super::panestate::PaneState::empty(message.clone(), String::new()), None, None),
+            None => pane_body_state(light, &super::panestate::PaneState::empty(trs("Opening silk…"), String::new()), None, None),
         }).into_any_element();
     }
     let body: AnyElement = if editing {

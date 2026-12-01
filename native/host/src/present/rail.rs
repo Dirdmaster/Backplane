@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 pub struct RailInput<'a> {
     pub board: bool,
     pub schematic: bool,
+    pub silk: bool,
     pub mech: bool,
     pub gerbers: bool,
     pub simulation: bool,
@@ -93,6 +94,7 @@ pub fn rail(input: RailInput<'_>) -> Value {
     if !input.no_project {
         let no_board = (!input.board).then_some("No board in this project");
         add(&mut entries, "board", "Board", "circuit-board", "design", "b", no_board);
+        if input.silk { add(&mut entries, "overprint", "silk", "layers", "design", "", no_board); }
         add(&mut entries, "schematic", "Schematic", "cpu", "design", "s", (!input.schematic).then_some("No schematic in this project"));
         add(&mut entries, "3d", "3D", "box", "design", "3", no_board);
         // Mech is a design view like the board's own: it sits with them, not in a group of its own.
@@ -119,6 +121,16 @@ pub fn rail(input: RailInput<'_>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silk_is_available_only_with_its_bundled_editor() {
+        let absent = rail(RailInput { board: true, ..Default::default() });
+        assert!(!absent.as_array().unwrap().iter().any(|row| row["id"] == "overprint"));
+        let bundled = rail(RailInput { board: true, silk: true, page: "overprint", ..Default::default() });
+        let row = bundled.as_array().unwrap().iter().find(|row| row["id"] == "overprint").unwrap();
+        assert_eq!(row["label"], "silk");
+        assert_eq!(row["state"], "on");
+    }
 
     #[test]
     fn rail_availability_and_selection() {
@@ -235,7 +247,7 @@ mod tests {
     #[test]
     fn no_project_rail_drops_design_diff_and_review() {
         let rows = rail(RailInput {
-            board: true, schematic: true, mech: true, gerbers: true, simulation: true,
+            silk: true, board: true, schematic: true, mech: true, gerbers: true, simulation: true,
             altium: false, page: "files", diff: true, no_project: true, ..Default::default()
         });
         let ids: Vec<_> = rows.as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
