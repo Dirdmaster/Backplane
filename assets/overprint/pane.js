@@ -2,6 +2,7 @@ import { createEditor, readBoard, registerEditor, exportManufacturingZip } from 
 
 import { connectAgent } from './agent.js';
 import { configureFontBridge } from './fonts.js';
+import { losesComponentModels, retainMatchingModels, modelRefreshMessage } from './geometry.js';
 
 document.documentElement.classList.toggle('light',new URL(location.href).searchParams.get('theme') === 'light');
 registerEditor();
@@ -99,8 +100,10 @@ async function open(path, force = false, backedUpEdits) {
     if (opened.document) {
       if (!await editor.restore(opened.document)) throw new Error('The artwork document could not be restored.');
       if (opened.document.board.sourceSnapshot?.sourceHash !== opened.sourceHash) {
-        if (boundsChanged(opened.document.board.bounds, geometry.bounds)) blocked = 'The PCB outline changed. Refresh PCB to review artwork fit. Your saved artwork is preserved.';
-        else editor.replaceBoard(geometry);
+        const replacement = retainMatchingModels(opened.document.board, geometry);
+        if (losesComponentModels(opened.document.board, replacement)) blocked = modelRefreshMessage;
+        else if (boundsChanged(opened.document.board.bounds, replacement.bounds)) blocked = 'The PCB outline changed. Refresh PCB to review artwork fit. Your saved artwork is preserved.';
+        else editor.replaceBoard(replacement);
       }
     }
   } catch (failure) {
@@ -179,6 +182,14 @@ function confirmDialog(id) {
 }
 const decodePackage = result => new File([Uint8Array.from(atob(result.package), c => c.charCodeAt(0))], 'board.overprint-board');
 async function applyBoard(current, geometry, sourceHash, edits) {
+  const previous = current.editor.getDocument().board;
+  geometry = retainMatchingModels(previous, geometry);
+  const losingModels = losesComponentModels(previous, geometry);
+  if (losingModels) {
+    if (!await confirmDialog('#confirm-models')) return;
+    await backup();
+    if (geometry.models) geometry = {...geometry, models:{...geometry.models, warnings:[...geometry.models.warnings.slice(0,99), 'Previous component models were retained in the artwork backup. Sync from KiCad to capture updated models.']}};
+  }
   const changed = boundsChanged(current.editor.getDocument().board.bounds, geometry.bounds);
   if (changed && !await confirmDialog('#confirm-bounds')) return;
   if (session !== current || current.edits !== edits) throw new Error('Artwork changed while refreshing. Your edits were preserved. Try again.');
@@ -190,7 +201,7 @@ async function applyBoard(current, geometry, sourceHash, edits) {
   finally { current.reconciling = false; }
   current.blocked = ''; current.error = ''; canvas.inert = false;
   if (!await flush()) throw new Error(current.error);
-  status.textContent = 'Board refreshed. Artwork positions preserved. Review outline, holes and clearances.';
+  status.textContent = losingModels ? 'Board refreshed. Previous models are in the artwork backup. Sync from KiCad to update the assembled preview.' : 'Board refreshed. Artwork positions preserved. Review outline, holes and clearances.';
   status.hidden = false;
   return true;
 }

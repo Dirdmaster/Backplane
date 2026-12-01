@@ -32,6 +32,10 @@
     <p>The PCB outline changed. Keep artwork at its existing millimetre coordinates? Review its fit and clearances after refreshing.</p>
     <form method="dialog"><button value="cancel">Cancel</button><button value="continue">Keep positions &amp; refresh</button></form>
   </dialog>
+  <dialog id="confirm-models">
+    <p>This refresh cannot resolve the saved component models. Download a backup containing them and refresh the board? Use Sync from KiCad to capture updated models.</p>
+    <form method="dialog"><button value="cancel">Cancel</button><button value="continue">Back up models &amp; refresh</button></form>
+  </dialog>
   <dialog id="choose-sync">
     <form method="dialog"><label>KiCad connection <select id="sync-connections"></select></label>
       <p>Approve the connection in KiCad on the hub computer. Your PCB stays unchanged.</p>

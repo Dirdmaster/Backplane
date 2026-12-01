@@ -2,6 +2,7 @@
 import { createEditor, readBoard } from './editor.js';
 import {configureFontBridge} from './fonts.js';
 import { applyCommand } from './agent.js';
+import { losesComponentModels, retainMatchingModels, modelRefreshMessage } from './geometry.js';
 
 export async function executeBackground({opened,tool,args,deadline,thread}) {
   if (!Number.isFinite(deadline) || deadline <= Date.now()) throw new Error('This artwork command expired. Inspect before retrying.');
@@ -14,7 +15,12 @@ export async function executeBackground({opened,tool,args,deadline,thread}) {
   try {
     if (opened.document) {
       if (!await editor.restore(opened.document,{signal})) throw new Error('The saved document could not be restored.');
-      if(opened.document.board.sourceSnapshot?.sourceHash!==opened.sourceHash)editor.replaceBoard(board);
+      if(opened.document.board.sourceSnapshot?.sourceHash!==opened.sourceHash) {
+        const previous = editor.getDocument().board;
+        const geometry = retainMatchingModels(previous, board);
+        if (losesComponentModels(previous, geometry)) throw new Error(modelRefreshMessage);
+        editor.replaceBoard(geometry);
+      }
     }
     const session = {editor,identity:`background:${opened.sourceHash}:${opened.revision ?? 'empty'}`,edits:0,saved:0,blocked:'',error:''};
     unsubscribe = editor.subscribe(() => { session.edits++; });

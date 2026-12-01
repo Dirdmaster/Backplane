@@ -56,6 +56,12 @@ Enable Overprint sync in KiCad, choose its connection in Silk and approve in
 KiCad. Credentials stay in hub memory. Snapshot requests check board identity,
 size, hash, expiry and PCB/artwork revisions. The source PCB is not saved by sync.
 Artwork keeps its millimetre coordinates; changed bounds require confirmation.
+Matching saved-file provenance retains assembled models. A changed-source import
+that cannot resolve them is refused by background editing. Explicit refresh
+requires confirmation and initiates a portable backup containing the previous
+models before replacement; Cancel preserves the previous scene. Native backup
+delivery is acknowledged after writing the download cache. In a browser, keep
+the downloaded backup before discarding the old scene.
 Pairing is scoped to the selected session and matching board name. Choose the
 correct native board when different projects have the same board filename.
 

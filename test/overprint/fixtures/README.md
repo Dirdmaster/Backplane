@@ -1,0 +1,1 @@
+`embedded-native.glb` is the synthetic embedded-model regression fixture from Overprint c73215d93550f81e3e31271bf7c2298362daa832, apps/web/tests/fixtures/embedded-native.glb (MIT, covered by the bundled Overprint licence). No customer board data.

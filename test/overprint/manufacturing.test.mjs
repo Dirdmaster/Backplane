@@ -35,7 +35,7 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
    }
    if(req.url.startsWith('/overprint-pane/')) {
     const name=new URL(req.url,'http://localhost').pathname.slice('/overprint-pane/'.length)||'index.html';
-    const allowed=['index.html','pane.js','pane.css','agent.js','fonts.js','editor.js','theme.css'];
+    const allowed=['index.html','pane.js','pane.css','agent.js','fonts.js','geometry.js','editor.js','theme.css'];
     if(!allowed.includes(name)){res.writeHead(404).end();return;}
     const file=name==='editor.js'?'build/overprint-assets/editor.js':name==='theme.css'?'assets/web/style.css':'assets/overprint/'+name;
     res.setHeader('Content-Type',name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript');res.end(await readFile(file));return;
@@ -94,6 +94,18 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
   await page.locator('#confirm-bounds[open]').waitFor();await page.getByRole('button',{name:'Keep positions & refresh',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('overprint-editor').controller.getDocument().board.bounds.width===45);
   const kept=await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().artwork.find(v=>v.name==='Orange'));assert.equal(kept.x,15);assert.equal(kept.y,15);
+  const glb=(await readFile(new URL('fixtures/embedded-native.glb',import.meta.url))).toString('base64');
+  savedDocument.board.models={version:1,status:'ready',units:'m',coordinates:{x:'board-x',y:'toward-front',z:'board-y',origin:'board-origin-at-back-surface'},boardThicknessMm:1.5,includedReferences:['U1'],missing:[],warnings:[],glb};revision=hash(JSON.stringify(savedDocument));
+  await page.reload();await page.waitForFunction(()=>!!document.querySelector('overprint-editor')?.controller);
+  diskSource+='\n';
+  await page.locator('#actions summary').click();await page.locator('#refresh').click();await page.locator('#confirm-models[open]').waitFor();
+  await page.locator('#confirm-models').getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().board.models.glb),glb);
+  await page.locator('#actions summary').click();await page.locator('#refresh').click();await page.locator('#confirm-models[open]').waitFor();
+  await page.locator('#confirm-models').getByRole('button',{name:'Back up models & refresh',exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector('overprint-editor').controller.getDocument().board.models?.glb);
+  const savedModels=await page.evaluate(()=>window.phoneDownloads.find(d=>d.name.endsWith('.overprint')));
+  assert.equal(JSON.parse(Buffer.from(savedModels.data,'base64').toString()).board.models.glb,glb);
   await mkdir('build/test-artifacts',{recursive:true});await page.screenshot({path:'build/test-artifacts/silk-actions.png'});
  }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}
 });
