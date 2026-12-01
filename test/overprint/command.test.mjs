@@ -36,3 +36,11 @@ test('missing font key explains setup and cannot change artwork',async(t)=>{
  await assert.rejects(applyCommand(s,{tool:'overprint_text',args:{expected_revision:'one:0',text:'Silk',x:5,y:5},deadline:Date.now()+1000},async()=>{},signal()),/BACKPLANE_GOOGLE_FONTS_API_KEY.*docs\/SILK\.md/);
  assert.equal(changed,false);
 });
+test('editing saved text preserves its selected Google font',async(t)=>{
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('A content edit must use the saved font identity.');});
+ const drawing={font:'google-fonts-v1',weight:400,google:{family:'Roboto',variant:'regular',version:'v1',id:'a'.repeat(64)}};
+ let changed;
+ const s={identity:'one',edits:0,saved:0,editor:{getDocument(){return {artwork:[{id:'text',drawing}]};},async editText(id,patch){changed=patch;s.edits++;return true;}}};
+ const result=await applyCommand(s,{tool:'overprint_text',args:{id:'text',expected_revision:'one:0',text:'Changed'},deadline:Date.now()+1000},async()=>{},signal());
+ assert.equal(result.ok,true);assert.deepEqual(changed.google,drawing.google);assert.equal(changed.content,'Changed');
+});

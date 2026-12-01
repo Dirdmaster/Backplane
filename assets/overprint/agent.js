@@ -54,12 +54,18 @@ export const applyCommand = async (session, command, save, signal) => {
     else throw new Error('Unknown layer action.');
   } else if (tool === 'overprint_text') {
     const patch={...(args.text!==undefined?{content:args.text}:{}),...(args.size!==undefined?{size:args.size}:{}),...(args.fill!==undefined?{fill:args.fill}:{}),...(args.weight!==undefined?{weight:args.weight}:{}),...(args.align!==undefined?{align:args.align}:{}),...(args.letter_spacing!==undefined?{letterSpacing:args.letter_spacing}:{}),...(args.line_height!==undefined?{lineHeight:args.line_height}:{})};
-    const weight=args.weight ?? (id?session.editor.getDocument().artwork.find(item=>item.id===id)?.drawing?.weight:400) ?? 400;
-    const response=await fetch('/api/fonts/catalog?q=Geist&offset=0',{signal});
-    if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.error || 'Google Fonts is unavailable. Set BACKPLANE_GOOGLE_FONTS_API_KEY on the hub; see docs/SILK.md.');}
-    const catalog=await response.json(),family=catalog.families.find(f=>f.family==='Geist'),variant=family?.variants.find(v=>v.variant===String(weight) || (weight===400 && v.variant==='regular'));
-    if(!variant)throw new Error('The requested Geist font weight is unavailable.');
-    const font={font:'google-fonts-v1',google:{family:family.family,version:family.version,variant:variant.variant,id:variant.id}};
+    const drawing=id?session.editor.getDocument().artwork.find(item=>item.id===id)?.drawing:null;
+    let font;
+    if(drawing?.font==='google-fonts-v1' && args.weight===undefined)font={font:drawing.font,google:drawing.google};
+    else {
+      const weight=args.weight ?? drawing?.weight ?? 400,familyName=drawing?.google?.family || 'Geist';
+      const response=await fetch('/api/fonts/catalog?q='+encodeURIComponent(familyName)+'&offset=0',{signal});
+      if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.error || 'Google Fonts is unavailable. Set BACKPLANE_GOOGLE_FONTS_API_KEY on the hub; see docs/SILK.md.');}
+      const italic=drawing?.google?.variant.endsWith('italic'),variantName=weight===400?(italic?'italic':'regular'):String(weight)+(italic?'italic':'');
+      const catalog=await response.json(),family=catalog.families.find(f=>f.family===familyName),variant=family?.variants.find(v=>v.variant===variantName);
+      if(!variant)throw new Error('The requested font weight is unavailable.');
+      font={font:'google-fonts-v1',google:{family:family.family,version:family.version,variant:variant.variant,id:variant.id}};
+    }
     guard();
     if(args.expected_revision!==revisionOf(session))throw new Error('The document changed. Inspect it again before editing.');
     if(id){if(!await session.editor.editText(id,{...patch,...font},{signal,deadline:command.deadline}))throw new Error('Text could not be changed.');}
