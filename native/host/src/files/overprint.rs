@@ -20,6 +20,10 @@ use tokio::{io::AsyncReadExt, sync::Semaphore};
 mod broker;
 #[path = "overprint_fonts.rs"]
 mod fonts;
+#[path = "overprint_native.rs"]
+mod native;
+#[path = "overprint_sync.rs"]
+mod sync;
 #[path = "overprint_tools.rs"]
 pub mod tools;
 
@@ -188,6 +192,8 @@ impl HttpHandler for Routes {
                 if input["op"] == "connect" && result.as_ref().is_ok_and(|v|v["reopen"]==true) { tokio::time::sleep(Duration::from_millis(250)).await; }
                 return match result { Ok(v) => reply(Ok(v)), Err(e) => HttpReply::ok("application/json", json!({"ok":false,"error":e}).to_string().into_bytes()) };
             }
+            if matches!(input["op"].as_str(), Some("discover" | "pair" | "snapshot")) { drop(slot); return reply(sync::operation(hub, &root, &input).await); }
+            if input["op"] == "package" { drop(slot); return reply(native::package(hub, &root, &input).await); }
             if input["op"] == "save" && crate::copy::on() { return reply(Err(Failure(FORBIDDEN, crate::copy::HOME_ONLY))); }
             tokio::task::spawn_blocking(move || {
                 let _slot = slot;

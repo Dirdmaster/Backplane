@@ -1,8 +1,9 @@
-import { createEditor, readBoard, registerEditor } from './editor.js';
+import { createEditor, readBoard, registerEditor, exportManufacturingZip } from './editor.js';
 
 import { connectAgent } from './agent.js';
 import { configureFontBridge } from './fonts.js';
 
+document.documentElement.classList.toggle('light',new URL(location.href).searchParams.get('theme') === 'light');
 registerEditor();
 const thread = new URL(location.href).searchParams.get('thread');
 const board = document.querySelector('#board');
@@ -13,6 +14,8 @@ const status = document.querySelector('#status');
 const error = document.querySelector('#error');
 const errorMessage = document.querySelector('#error-message');
 const canvas = document.querySelector('#canvas');
+const actions = document.querySelector('#actions');
+const actionButtons = [...actions.querySelectorAll('button')];
 let session;
 let busy = false;
 let pendingSave;
@@ -38,6 +41,7 @@ function showError(message = '', saveFailed = false) {
 function controls() {
   board.disabled = busy || board.options.length < 2;
   retry.disabled = busy || !!pendingSave;
+  for (const button of actionButtons) button.disabled = busy || !session;
 }
 
 async function run(action) {
@@ -84,34 +88,41 @@ const readSource = async (opened, path) => ({
   },
 });
 
-async function open(path) {
-  if (!await flush()) return;
+async function open(path, force = false, backedUpEdits) {
+  if (!force && !await flush()) return;
   const opened = await request({ op: 'open', path });
   configureFontBridge(thread, path);
   const geometry = await readSource(opened, path);
   const editor = createEditor(geometry);
+  let blocked = '';
   try {
     if (opened.document) {
       if (!await editor.restore(opened.document)) throw new Error('The artwork document could not be restored.');
-      if (opened.document.board.sourceSnapshot?.sourceHash !== opened.sourceHash) editor.replaceBoard(geometry);
+      if (opened.document.board.sourceSnapshot?.sourceHash !== opened.sourceHash) {
+        if (boundsChanged(opened.document.board.bounds, geometry.bounds)) blocked = 'The PCB outline changed. Refresh PCB to review artwork fit. Your saved artwork is preserved.';
+        else editor.replaceBoard(geometry);
+      }
     }
   } catch (failure) {
     editor.destroy();
     throw failure;
   }
   const previous = session;
-  if (!await flush()) { editor.destroy(); return; }
+  if ((!force && !await flush()) || (force && previous && previous.edits !== backedUpEdits)) { editor.destroy(); if (force) throw new Error('Artwork changed after backup. Back up again before reopening.'); return; }
   const element = document.createElement('overprint-editor');
   element.controller = editor;
   element.dataset.theme = document.documentElement.classList.contains('light') ? 'light' : 'dark';
-  const current = { path, thread, editor, sourceHash: opened.sourceHash, revision: opened.revision, identity: crypto.randomUUID(), edits: 0, saved: 0, error: '', blocked: '', listeners: new Set() };
-  current.unsubscribe = editor.subscribe(() => { current.edits++; if (!current.reconciling) void flush(); });
+  const current = { path, thread, editor, sourceHash: opened.sourceHash, revision: opened.revision, identity: crypto.randomUUID(), edits: 0, saved: 0, error: '', blocked, listeners: new Set() };
+  current.unsubscribe = editor.subscribe(() => { current.edits++; if (!current.reconciling && !current.blocked) void flush(); });
   session = current;
   canvas.replaceChildren(element);
   previous?.disconnect?.();
   previous?.unsubscribe();
   previous?.editor.destroy();
   board.value = path;
+  actions.hidden = false;
+  canvas.inert = !!blocked;
+  if (blocked) showError(blocked);
   current.disconnect = connectAgent(current, (_thread, input, signal) => request(input, signal), async () => {
     if (!await flush()) throw new Error(current.error || 'Artwork could not be saved.');
   }, message => { status.textContent = message; status.hidden = !message.startsWith('AI unavailable:'); });
@@ -123,7 +134,7 @@ board.addEventListener('change', () => {
   if (path) void run(() => open(path));
 });
 retry.addEventListener('click', () => { void flush(); });
-download.addEventListener('click', () => {
+function backup() {
   const blob = new Blob([JSON.stringify(session.editor.getDocument())], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -131,7 +142,8 @@ download.addEventListener('click', () => {
   link.download = session.path.split('/').at(-1).replace(/\.kicad_pcb$/, '.overprint');
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
+download.addEventListener('click', backup);
 window.addEventListener('beforeunload', event => {
   if (session && session.saved !== session.edits) event.preventDefault();
 });
@@ -145,3 +157,79 @@ void run(async () => {
     status.hidden = false;
   }
 });
+
+function boundsChanged(a, b) { return ['x','y','width','height'].some(key => a[key] !== b[key]); }
+function confirmDialog(id) {
+  const dialog = document.querySelector(id);
+  return new Promise(resolve => { dialog.addEventListener('close', () => resolve(dialog.returnValue === 'continue'), { once: true }); dialog.showModal(); });
+}
+const decodePackage = result => new File([Uint8Array.from(atob(result.package), c => c.charCodeAt(0))], 'board.overprint-board');
+async function applyBoard(current, geometry, sourceHash, edits) {
+  const changed = boundsChanged(current.editor.getDocument().board.bounds, geometry.bounds);
+  if (changed && !await confirmDialog('#confirm-bounds')) return;
+  if (session !== current || current.edits !== edits) throw new Error('Artwork changed while refreshing. Your edits were preserved. Try again.');
+  if (pendingSave) await pendingSave;
+  const previousHash = current.sourceHash;
+  current.reconciling = true;
+  try { current.sourceHash = sourceHash; current.editor.replaceBoard(geometry, { allowBoundsChange: changed }); }
+  catch (failure) { current.sourceHash = previousHash; throw failure; }
+  finally { current.reconciling = false; }
+  current.blocked = ''; current.error = ''; canvas.inert = false;
+  if (!await flush()) throw new Error(current.error);
+  status.textContent = 'Board refreshed. Artwork positions preserved. Review outline, holes and clearances.';
+  status.hidden = false;
+  return true;
+}
+async function refresh() {
+  const current = session, edits = current.edits;
+  const opened = await request({op:'open', path:current.path});
+  if (opened.revision !== current.revision) throw new Error('Saved artwork changed. Back up & reopen before refreshing.');
+  const geometry = await readSource(opened, current.path);
+  await applyBoard(current, geometry, opened.sourceHash, edits);
+}
+async function sync() {
+  const current = session;
+  if (!await flush()) throw new Error(current.error || 'Save artwork before syncing.');
+  const edits = current.edits;
+  const found = await request({op:'discover', path:current.path});
+  if (!found.connections.length) throw new Error('No KiCad sync connection found on the hub. Enable Overprint sync in the KiCad PCB Editor.');
+  const select = document.querySelector('#sync-connections'); select.replaceChildren();
+  for (const item of found.connections) select.add(new Option(item.boardName || 'KiCad connection ' + item.port, item.port));
+  if (!await confirmDialog('#choose-sync')) return;
+  const scope = {path:current.path, sourceHash:current.sourceHash, revision:current.revision};
+  await request({op:'pair', ...scope, port:Number(select.value)});
+  const result = await request({op:'snapshot', ...scope});
+  const geometry = await readBoard(decodePackage(result));
+  geometry.sourceSnapshot = {kind:'kicad-snapshot', sourceHash:current.sourceHash, boardId:result.source.boardId, exportedAt:new Date().toISOString()};
+  if (await applyBoard(current, geometry, current.sourceHash, edits)) {
+    status.textContent = 'Unsaved KiCad snapshot captured. Artwork positions preserved. Review fit and clearances.';
+    status.hidden = false;
+  }
+}
+async function manufacture() {
+  const current = session;
+  if (current.blocked) throw new Error(current.blocked);
+  if (!await flush()) throw new Error(current.error || 'Save artwork before exporting.');
+  const edits = current.edits;
+  const scope = {path:current.path, sourceHash:current.sourceHash, revision:current.revision};
+  const verify = async () => {
+    const disk = await request({op:'open', path:current.path});
+    if (session !== current || current.edits !== edits || disk.sourceHash !== scope.sourceHash || disk.revision !== scope.revision) throw new Error('Board or artwork changed during export. Export again for the current version.');
+  };
+  await verify();
+  let composition = current.editor.getDocument();
+  if (!composition.board.fabrication || composition.board.sourceSnapshot?.sourceHash !== current.sourceHash) {
+    const result = await request({op:'package', ...scope});
+    const geometry = await readBoard(decodePackage(result));
+    if (!geometry.fabrication) throw new Error('KiCad returned no native manufacturing files.');
+    composition = {...composition, board:{...composition.board, fabrication:geometry.fabrication}};
+  }
+  const bytes = await exportManufacturingZip(composition);
+  await verify();
+  const url = URL.createObjectURL(new Blob([bytes], {type:'application/zip'}));
+  const link = document.createElement('a'); link.href = url; link.download = current.path.split('/').at(-1).replace(/\.kicad_pcb$/, '.jlcpcb-colour.zip'); link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+for (const [id, action] of [['refresh',refresh],['sync',sync],['manufacture',manufacture],['backup',backup],['reopen',async () => { backup(); const current=session, edits=current.edits; if(pendingSave) await pendingSave; await open(current.path,true,edits); }]]) {
+  document.querySelector('#'+id).addEventListener('click', () => { actions.open = false; void run(action); });
+}

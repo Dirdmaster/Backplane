@@ -42,9 +42,26 @@ a copied hub. A reconnect checks disk freshness and retains conflicting local
 edits for backup. Closed sessions have no retained Undo history. Geist regular
 and bold are bundled for text creation without an external font service.
 
-Manufacturing ZIP export, live KiCad snapshots and native phone launch are the
-remaining completion slices. The browser's responsive layout is separate from
-native iOS/Android integration.
+The compact **Board actions** menu has **Export JLCPCB colour ZIP**, **Refresh PCB**,
+**Sync from KiCad**, artwork backup and conflict recovery. The ZIP combines native
+KiCad Gerbers/drills with both full-colour artwork sides and registration files.
+The native exporter reads a private copy and checks PCB/artwork freshness before
+and after export. KiCad 10 and its pcbnew Python module are required on the hub;
+`BACKPLANE_KICAD_PYTHON` overrides discovery. This is a file export for direct
+upload/review at JLCPCB. Backplane's existing Buy it ordering service is unchanged.
+No order, payment or upload happens through Silk's export action.
+
+Live sync discovers the current plugin v3 on the hub's loopback ports 43190–43199.
+Enable Overprint sync in KiCad, choose its connection in Silk and approve in
+KiCad. Credentials stay in hub memory. Snapshot requests check board identity,
+size, hash, expiry and PCB/artwork revisions. The source PCB is not saved by sync.
+Artwork keeps its millimetre coordinates; changed bounds require confirmation.
+Pairing is scoped to the selected session and matching board name. Choose the
+correct native board when different projects have the same board filename.
+
+Native phone launch is the remaining surface slice. Responsive browser layout
+alone does not verify native iOS/Android integration. Exported files still need
+fabricator preview and physical validation.
 
 Focused checks: `node --test test/overprint/*.test.mjs` (real Chrome required for
 the background test), and `scripts/cargo-q test --offline --bin backplane-hub

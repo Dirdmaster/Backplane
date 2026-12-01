@@ -48,3 +48,16 @@ overprint-editor::part(attribution) { border-top: 1px solid var(--line); }
   overprint-editor { --overprint-height: 100%; }
   overprint-editor::part(inspector-shell) { min-height: 24rem; }
 }
+
+#actions { position: absolute; z-index: 5; top: .5rem; right: .5rem; background: var(--panel); border: 1px solid var(--rule); }
+#actions summary { padding: .5rem; cursor: pointer; }
+#actions > div { display: grid; gap: .25rem; padding: .25rem; }
+dialog { max-width: min(28rem, calc(100vw - 2rem)); background: var(--panel); color: var(--text); border: 1px solid var(--rule); font: inherit; }
+dialog::backdrop { background: #0009; }
+dialog form { display: flex; flex-wrap: wrap; gap: .5rem; }
+dialog select { max-width: 100%; }
+@media (min-width: 768px) { #actions { right: 17rem; } }
+@media (max-width: 767px) {
+  #actions summary { font-size: 0; }
+  #actions summary::after { content: '⋯'; font-size: 18px; }
+}

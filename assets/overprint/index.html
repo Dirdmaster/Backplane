@@ -18,6 +18,26 @@
     <button id="retry" hidden>Retry save</button>
     <button id="download" hidden>Download artwork backup</button>
   </div>
+  <details id="actions" hidden>
+    <summary aria-label="Board actions">Board actions</summary>
+    <div role="group" aria-label="Board actions">
+      <button id="refresh">Refresh PCB</button>
+      <button id="sync">Sync from KiCad</button>
+      <button id="manufacture">Export JLCPCB colour ZIP</button>
+      <button id="backup">Artwork backup</button>
+      <button id="reopen">Back up &amp; reopen</button>
+    </div>
+  </details>
+  <dialog id="confirm-bounds">
+    <p>The PCB outline changed. Keep artwork at its existing millimetre coordinates? Review its fit and clearances after refreshing.</p>
+    <form method="dialog"><button value="cancel">Cancel</button><button value="continue">Keep positions &amp; refresh</button></form>
+  </dialog>
+  <dialog id="choose-sync">
+    <form method="dialog"><label>KiCad connection <select id="sync-connections"></select></label>
+      <p>Approve the connection in KiCad on the hub computer. Your PCB stays unchanged.</p>
+      <button value="cancel">Cancel</button><button value="continue">Connect &amp; sync</button>
+    </form>
+  </dialog>
   <main id="canvas" aria-label="Overprint artwork"></main>
 </body>
 </html>
