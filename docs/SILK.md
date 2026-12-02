@@ -62,6 +62,11 @@ sides of capture. Closed-pane AI commands use the same native snapshot and rejec
 changes arriving during execution. Native exports use that exact live snapshot,
 with freshness checks before and after generation.
 
+When a newer Backplane KiCad format cannot be read by the pinned browser SDK,
+the hub converts a private project copy using the selected KiCad runtime's
+lossless downgrade command. Unsupported features stop the import; the hub never
+forces an approximation or rewrites the source board's version.
+
 Native assembled snapshots also refresh component models when footprints move,
 rotate or change board side. Project-local STEP/IGES models and installed KiCad
 library models are read through bounded private copies; embedded STEP references
