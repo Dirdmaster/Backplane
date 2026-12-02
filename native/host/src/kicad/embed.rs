@@ -2015,6 +2015,13 @@ pub fn others_busy(sock: &str, quiet_ms: u64) -> bool {
 /// requests serialize cleanly on one socket connection and share its `kicad_token`.
 pub async fn gui_call(route: &GuiRoute, ty: &str, msg: Value) -> Value { gui_call_as(route, ty, msg, "").await }
 
+/// A successful snapshot consumed by an active viewer is use of this exact
+/// running KiCad. Renew idleness without the named-client quiet period that
+/// would continuously defer checks while the viewer polls.
+pub fn observed(route: &GuiRoute) {
+    let _ = route.tx.send(Msg::Observed { pro: route.pro.clone(), sock: route.sock.clone() });
+}
+
 /// Open the project's `kind` editor ("SCH", "PCB") hidden in its GUI KiCad (a pre-warm), for the hub's own edit of a document that KiCad
 /// has not opened: never a headless KiCad beside the editor's (it would hold the document's lock, and the editor's KiCad would open over
 /// it or ask outside the pane). `doc`'s lock is read first: another live KiCad's refuses (the hub's edit is not the person's to override).
@@ -2360,6 +2367,7 @@ fn kicad_gui_bin(cli: &str) -> Result<PathBuf, String> {
 // Actor & process supervision -----------------------------------------------------------------------------------------------
 
 enum Msg {
+    Observed { pro: String, sock: String },
     /// The first start's KiCad is gone (start_retry): start the second, on the placeholder generation the session waited under.
     RetryNow { pro: String, gen: u64, client: u64, env: Env, waited: String, old: u32 },
     /// KiCad refused a close (unsaved work, the person's Cancel): it runs on, and the close's stop reason is dropped
@@ -3347,6 +3355,11 @@ impl Actor {
 
     fn handle(&mut self, m: Msg) {
         match m {
+            Msg::Observed { pro, sock } => {
+                if let Some(s) = self.sessions.get_mut(&pro).filter(|s| s.state == "ready" && !s.closing && !s.close_pending && s.sock == sock) {
+                    s.touched_at = s.touched_at.max(ipc::now_s());
+                }
+            }
             Msg::Attach { client, pro, root, files, frame, container, toplevel, display, wait, env, reply } => {
                 self.note_user(client);
                 self.attach(client, pro, root, files, frame, container, toplevel, display, wait, env, reply);
@@ -6752,6 +6765,25 @@ mod tests {
         s.touched_at = last_use(s.touched_at, 250, false, 300);
         let m: HashMap<String, Session> = [("/p/a.kicad_pro".to_string(), s)].into_iter().collect();
         assert!(idle_victims(&m, 300, 300).is_empty()); assert_eq!(idle_victims(&m, 550, 300), ["/p/a.kicad_pro"]);
+    }
+    #[tokio::test] async fn observed_snapshots_keep_only_the_current_editor_warm_without_deferring_checks() {
+        let (mut actor, _home) = test_actor().await;
+        let now = ipc::now_s();
+        let pro = "/p/silk-warm.kicad_pro";
+        let sock = "/mock/silk-warm.sock";
+        let session = Session::new(pro, "/p", "fork", "PCB", 1, now - 301).ready(sock, "", now - 301);
+        actor.sessions.insert(pro.into(), session);
+        assert_eq!(idle_victims(&actor.sessions, now, 300), [pro]);
+        actor.handle(Msg::Observed { pro: pro.into(), sock: sock.into() });
+        assert!(idle_victims(&actor.sessions, now, 300).is_empty());
+        assert!(!others_busy(sock, BUSY_QUIET_MS), "read polling must not defer checks after it ends");
+        assert_eq!(idle_victims(&actor.sessions, now + 301, 300), [pro], "closing the viewer permits idle eviction again");
+        actor.sessions.get_mut(pro).unwrap().touched_at = now - 301;
+        actor.handle(Msg::Observed { pro: pro.into(), sock: "/mock/old-generation.sock".into() });
+        assert_eq!(idle_victims(&actor.sessions, now, 300), [pro], "a late snapshot cannot renew a replacement");
+        actor.sessions.get_mut(pro).unwrap().closing = true;
+        actor.handle(Msg::Observed { pro: pro.into(), sock: sock.into() });
+        assert_eq!(actor.sessions[pro].touched_at, now - 301, "an observation cannot resurrect a closing editor");
     }
     #[test] fn on_the_default_idle_time_a_kicad_used_10_s_ago_is_kept_and_one_unused_301_s_is_closed() {
         // the default path (BACKPLANE_KICAD_IDLE_S unset: 300 s), for every KiCad in no pane, left or not: an agent's request 10 s ago is use

@@ -73,6 +73,7 @@ pub async fn observe(hub: &Hub, root: &Path, input: &Value) -> Result<Value> {
         source = tokio::time::timeout(std::time::Duration::from_secs(12), capture)
             .await
             .map_err(|_| Failure(CONFLICT, "KiCad snapshot timed out. Silk will retry."))??;
+        embed::observed(&route);
         mode = "ipc";
     } else if embed::gui_starting(&pro) {
         return Err(Failure(
