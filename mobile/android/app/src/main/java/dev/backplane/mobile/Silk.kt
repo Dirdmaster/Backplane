@@ -17,6 +17,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal class SilkWebView(context: android.content.Context) : WebView(context) {
+    var released = false
+        private set
+    fun releaseEditor() {
+        if (released) return
+        stopLoading()
+        removeJavascriptInterface("BackplaneSilk")
+        (parent as? android.view.ViewGroup)?.removeView(this)
+        destroy()
+        released = true
+    }
+}
+
 @Composable
 fun SilkTab(thread: String, path: String) {
     val launch = DataClient.silkWebLaunch(thread, path, !appDark())
@@ -30,13 +43,13 @@ private fun SilkWeb(launch: Triple<String, String, String>) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val main = remember { Handler(Looper.getMainLooper()) }
-    var view by remember { mutableStateOf<WebView?>(null) }
+    var view by remember { mutableStateOf<SilkWebView?>(null) }
     var chooser by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val finished = remember { AtomicBoolean(false) }
     val finish = {
         if (finished.compareAndSet(false, true)) {
             chooser?.onReceiveValue(null); chooser = null
-            view?.apply { stopLoading(); removeJavascriptInterface("BackplaneSilk"); destroy() }; view = null
+            view?.releaseEditor(); view = null
         }
         Unit
     }
@@ -54,7 +67,7 @@ private fun SilkWeb(launch: Triple<String, String, String>) {
         }
     }
     AndroidView(modifier = Modifier.fillMaxSize().testTag("silk.web.view"), factory = { ctx ->
-        WebView(ctx).apply {
+        SilkWebView(ctx).apply {
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true
             settings.allowFileAccess = false; settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW

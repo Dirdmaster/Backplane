@@ -50,6 +50,7 @@ android {
         buildConfigField("String", "URL_SCHEME", "\"$bpScheme\"")
         minSdk = 26
         targetSdk = 36
+        testInstrumentationRunner = "dev.backplane.mobile.SilkQualification"
         versionCode = releaseCode ?: 1
         versionName = releaseVersion ?: "0.17.1"
     }
