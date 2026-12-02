@@ -36,7 +36,7 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
    }
    if(req.url.startsWith('/overprint-pane/')) {
     const name=new URL(req.url,'http://localhost').pathname.slice('/overprint-pane/'.length)||'index.html';
-    const allowed=['index.html','pane.js','pane.css','agent.js','board-sync.js','fonts.js','geometry.js','editor.js','theme.css'];
+    const allowed=['index.html','pane.js','pane.css','agent.js','source.js','board-sync.js','fonts.js','geometry.js','editor.js','theme.css'];
     if(!allowed.includes(name)){res.writeHead(404).end();return;}
     const file=name==='editor.js'?'build/overprint-assets/editor.js':name==='theme.css'?'assets/web/style.css':'assets/overprint/'+name;
     res.setHeader('Content-Type',name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript');res.end(await readFile(file));return;

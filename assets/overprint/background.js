@@ -1,5 +1,6 @@
 // Run the same controller commands without requiring a person to open a viewer.
 import { createEditor, readBoard } from './editor.js';
+import {readCurrentBoard} from './source.js';
 import {configureFontBridge} from './fonts.js';
 import { applyCommand } from './agent.js';
 import { losesComponentModels, retainMatchingModels, modelRefreshMessage } from './geometry.js';
@@ -8,7 +9,10 @@ export async function executeBackground({opened,tool,args,deadline,thread}) {
   if (!Number.isFinite(deadline) || deadline <= Date.now()) throw new Error('This artwork command expired. Inspect before retrying.');
   const signal = AbortSignal.timeout(Math.max(1,deadline-Date.now()));
   configureFontBridge(thread,opened.path);
-  const board = {...await readBoard(new File([opened.source], opened.path.split('/').pop()), signal), sourceSnapshot:{kind:'kicad-snapshot',sourceHash:opened.sourceHash,boardId:opened.mode==='ipc'?'ipc:'+opened.geometryHash:opened.sourceHash,exportedAt:new Date().toISOString()}};
+  const board=await readCurrentBoard(opened,opened.path,async(input,signal)=>{
+    const response=await fetch('/overprint',{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({...input,thread})});
+    const result=await response.json();if(!response.ok || !result.ok)throw Error(result.error || 'Native model snapshot unavailable.');return result;
+  },signal);
   signal.throwIfAborted();
   const editor = createEditor(board);
   let unsubscribe;

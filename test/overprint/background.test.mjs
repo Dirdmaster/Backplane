@@ -16,7 +16,7 @@ test('closed editor loads, edits, renders, rejects stale revision and reopens po
   if(req.headers.authorization!=='Bearer synthetic-test-token'){res.writeHead(401).end();return;}
   try {
    const name=new URL(req.url,'http://localhost').pathname.replace('/overprint-pane/','');
-   if(!['background.html','background.js','editor.js','agent.js','fonts.js','geometry.js'].includes(name)){res.writeHead(404).end();return;}
+   if(!['background.html','background.js','editor.js','agent.js','source.js','fonts.js','geometry.js'].includes(name)){res.writeHead(404).end();return;}
    const bytes=await readFile(name==='editor.js'?new URL('../../build/overprint-assets/editor.js',import.meta.url):new URL(name,assets));
    res.setHeader('Content-Type',name.endsWith('.html')?'text/html':'text/javascript');res.end(bytes);
   }catch{res.writeHead(500).end();}

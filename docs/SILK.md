@@ -62,6 +62,14 @@ sides of capture. Closed-pane AI commands use the same native snapshot and rejec
 changes arriving during execution. Native exports use that exact live snapshot,
 with freshness checks before and after generation.
 
+Native assembled snapshots also refresh component models when footprints move,
+rotate or change board side. Project-local STEP/IGES models and installed KiCad
+library models are read through bounded private copies; embedded STEP references
+remain inside the private PCB snapshot. Nested boards may reference models
+elsewhere in the same canonical project. CLI execution uses private settings,
+cache and documents, and the complete process group is cleaned up on timeout.
+Unresolved or disallowed models are reported as unavailable, not silently omitted.
+
 Changes refresh geometry while retaining artwork in millimetres. Outline bounds
 changes pause for explicit **Refresh PCB** confirmation. A refresh that cannot
 resolve previously included models pauses rather than dropping them; explicit

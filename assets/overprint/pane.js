@@ -1,5 +1,6 @@
 import { createEditor, readBoard, registerEditor, exportManufacturingZip } from './editor.js';
 
+import { readCurrentBoard } from './source.js';
 import { startBoardSync } from './board-sync.js';
 import { connectAgent } from './agent.js';
 import { configureFontBridge } from './fonts.js';
@@ -82,13 +83,7 @@ function flush() {
   return pendingSave;
 }
 
-const readSource = async (opened, path) => ({
-  ...await readBoard(new File([opened.source], path.split('/').at(-1))),
-  sourceSnapshot: {
-    kind: 'kicad-snapshot', sourceHash: opened.sourceHash,
-    boardId: opened.sourceHash, exportedAt: new Date().toISOString(),
-  },
-});
+const readSource = (opened,path,signal) => readCurrentBoard(opened,path,request,signal);
 
 async function open(path, force = false, backedUpEdits) {
   if (!force && !await flush()) return;
@@ -297,7 +292,7 @@ const stopBoardSync=startBoardSync({
   const previous=old.sourceSnapshot;
   if(previous?.sourceHash===result.sourceHash && (previous.boardId==='ipc:'+result.geometryHash || previous.boardId===result.geometryHash || (result.mode==='saved' && previous.boardId===result.sourceHash))){if(current.syncBlocked){current.blocked='';current.syncBlocked=false;canvas.inert=false;showError();}return true;}
   const edits=current.edits;
-  const geometry=await readSource({...result,source:result.source},current.path);
+  const geometry=await readSource({...result,document:current.editor.getDocument()},current.path,signal);
   geometry.sourceSnapshot.boardId=result.geometryHash;
   if(result.mode==='ipc')geometry.sourceSnapshot.boardId='ipc:'+result.geometryHash;
   signal.throwIfAborted();

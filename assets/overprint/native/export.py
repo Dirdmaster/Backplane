@@ -5,9 +5,9 @@ import sys
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4, 5):
         raise ValueError('Expected a PCB snapshot and output package.')
-    source, destination = map(Path, sys.argv[1:])
+    source, destination = map(Path, sys.argv[1:3])
     # The build copies only the reviewed exporter modules beside this entrypoint.
     module_root = Path(__file__).resolve().parent
     sys.path.insert(0, str(module_root))
@@ -23,7 +23,11 @@ def main():
             coordinates=dict(x='board-x', y='toward-front', z='board-y', origin='board-origin-at-back-surface'),
             boardThicknessMm=round(pcbnew.ToMM(board.GetDesignSettings().GetBoardThickness()), 6),
             includedReferences=[], missing=[], warnings=['This manufacturing snapshot omits external component models.'])
-    exporter.component_models = no_models
+    if len(sys.argv) >= 4:
+        import secure_models
+        exporter.component_models = lambda current: secure_models.component_models(current, sys.argv[3], sys.argv[4] if len(sys.argv) == 5 else None)
+    else:
+        exporter.component_models = no_models
     exporter.export_board(board, destination)
 
 

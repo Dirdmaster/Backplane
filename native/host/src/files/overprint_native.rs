@@ -18,6 +18,10 @@ static JOBS: Semaphore = Semaphore::const_new(2);
 static SEQ: AtomicU64 = AtomicU64::new(0);
 const FILES: &[(&str, &[u8])] = &[
     (
+        "secure_models.py",
+        include_bytes!("../../../../assets/overprint/native/secure_models.py"),
+    ),
+    (
         "export.py",
         include_bytes!("../../../../assets/overprint/native/export.py"),
     ),
@@ -151,15 +155,30 @@ pub(super) async fn package(hub: &Hub, root: &Path, input: &Value) -> Result<Val
             )
         })??;
     let output = temp.0.join("board.overprint-board");
-    let mut cmd = crate::proc::tokio_cmd(crate::proc::Kind::Local, python());
+    let mut cmd = crate::proc::std_cmd(crate::proc::Kind::Local, python());
     cmd.arg(temp.0.join("export.py"))
         .arg(temp.0.join("board.kicad_pcb"))
         .arg(&output)
         .current_dir(&temp.0)
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .kill_on_drop(true);
-    let ran = tokio::time::timeout(Duration::from_secs(60), crate::proc::output(&mut cmd)).await;
-    if !matches!(ran,Ok(Ok(ref o)) if o.status.success()) {
+        .env_remove("BACKPLANE_GOOGLE_FONTS_API_KEY");
+    if input["models"] == true {
+        let design = super::super::kicad::canonical::design_root(&root.to_string_lossy());
+        let original = super::checked_file(
+            Path::new(&design),
+            input["path"].as_str().unwrap_or(""),
+            false,
+        )?;
+        cmd.arg(original).arg(design);
+    }
+    let (ran, temp) = tokio::task::spawn_blocking(move || {
+        let _slot = _slot;
+        let ran = crate::proc::probe_output_result(cmd, Duration::from_secs(60));
+        (ran, temp)
+    })
+    .await
+    .map_err(|_| Failure("503 Service Unavailable", "Native export stopped."))?;
+    if !matches!(ran,Ok(ref o) if o.status.success()) {
         return Err(Failure(
             "503 Service Unavailable",
             "Native export failed. Install KiCad 10 with pcbnew, or set BACKPLANE_KICAD_PYTHON.",

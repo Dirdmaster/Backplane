@@ -93,6 +93,7 @@ impl HttpHandler for Pane {
                 }
                 "/overprint-pane/pane.css" => ("text/css; charset=utf-8", include_bytes!("../../../../assets/overprint/pane.css")),
                 "/overprint-pane/pane.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/pane.js")),
+                "/overprint-pane/source.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/source.js")),
                 "/overprint-pane/board-sync.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/board-sync.js")),
                 "/overprint-pane/geometry.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/geometry.js")),
                 "/overprint-pane/agent.js" => ("text/javascript; charset=utf-8", include_bytes!("../../../../assets/overprint/agent.js")),
