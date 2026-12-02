@@ -15,13 +15,13 @@ def inside(path, roots):
 
 def component_models(board, original, project=None):
     original = Path(original).resolve()
-    executable = models.cli_path()
+    executable = os.environ.get('SILK_KICAD_CLI') or models.cli_path()
     if not executable:
         return models.component_models(board)
     roots = [Path(project).resolve() if project else original.parent]
     cli = Path(executable).resolve()
     for parent in cli.parents:
-        for relative in ['share/kicad/3dmodels', 'SharedSupport/3dmodels']:
+        for relative in ['share/kicad/3dmodels', 'SharedSupport/3dmodels', 'KiCad.app/Contents/SharedSupport/3dmodels']:
             root = parent / relative
             if root.is_dir():
                 roots.append(root.resolve())
@@ -30,6 +30,7 @@ def component_models(board, original, project=None):
     resolver = models._resolve_model
     runner = models._run_export
     timeout = models.EXPORT_TIMEOUT
+    cli_lookup=models.cli_path
     with tempfile.TemporaryDirectory(prefix='silk-model-files-', dir=Path(previous).parent) as folder:
         staged = {}
         total = 0
@@ -73,6 +74,7 @@ def component_models(board, original, project=None):
                     if value is None: os.environ.pop(key,None)
                     else: os.environ[key]=value
         try:
+            models.cli_path=lambda: executable
             models._run_export=isolated_run
             models.EXPORT_TIMEOUT=40
             board.SetFileName(str(original))
@@ -82,4 +84,5 @@ def component_models(board, original, project=None):
             models._resolve_model = resolver
             models._run_export = runner
             models.EXPORT_TIMEOUT=timeout
+            models.cli_path=cli_lookup
             board.SetFileName(previous)

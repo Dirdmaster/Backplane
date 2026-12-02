@@ -1,1 +1,3 @@
 `embedded-native.glb` is the synthetic embedded-model regression fixture from Overprint c73215d93550f81e3e31271bf7c2298362daa832, apps/web/tests/fixtures/embedded-native.glb (MIT, covered by the bundled Overprint licence). No customer board data.
+
+`native-fork-live.kicad_pcb` was generated solely from `make-board.py` and `make-model-board.py`, then captured through Backplane KiCad 10.99.0-bp.13.5 `SaveDocumentToString`. It contains a synthetic rectangle, via, track and R1 with a relative `resistor.step` reference. It exercises the fork's 20261031 format and lossless private-copy compatibility export. No customer board or model data is included.

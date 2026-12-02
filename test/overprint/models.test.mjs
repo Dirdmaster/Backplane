@@ -75,3 +75,14 @@ test('native assembled snapshots follow component placement and refuse external 
   const denied=await produce('outside',15,12,0,'front','../outside.step');assert.deepEqual(denied.report.includedReferences,[]);assert.equal(denied.files['models/components.glb'],undefined);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+test('actual GUI-captured fork format exports through a lossless private copy',{skip:!existsSync(python)||!process.env.SILK_FORK_CLI,timeout:60000},async()=>{
+ const root=await mkdtemp(join(tmpdir(),'silk-fork-format-'));
+ try{
+  const source=join(root,'board.kicad_pcb'),output=join(root,'native.overprint-board');
+  await copyFile(new URL('fixtures/native-fork-live.kicad_pcb',import.meta.url),source);await copyFile(model,join(root,'resistor.step'));
+  const before=await readFile(source);
+  execFileSync(python,['assets/overprint/native/export.py',source,output,source,root],{env:{...process.env,SILK_KICAD_CLI:process.env.SILK_FORK_CLI}});
+  const files=unzipSync(await readFile(output)),manifest=JSON.parse(strFromU8(files['manifest.json']));
+  assert.deepEqual(manifest.models.includedReferences,['R1']);assert.ok(manifest.fabrication.files.length>0);assert.deepEqual(await readFile(source),before);
+ }finally{await rm(root,{recursive:true,force:true});}
+});

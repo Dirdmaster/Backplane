@@ -13,7 +13,8 @@ def main():
     sys.path.insert(0, str(module_root))
     import pcbnew
     import exporter
-    board = pcbnew.LoadBoard(str(source))
+    from compat import readable_source
+    board = pcbnew.LoadBoard(str(readable_source(source)))
     if board is None:
         raise ValueError('KiCad could not load the PCB snapshot.')
     # Fabrication does not need filesystem 3D models. Do not follow model paths

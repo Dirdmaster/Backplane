@@ -10,13 +10,20 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 use tokio::sync::Semaphore;
 static JOBS: Semaphore = Semaphore::const_new(2);
 static SEQ: AtomicU64 = AtomicU64::new(0);
 const FILES: &[(&str, &[u8])] = &[
+    (
+        "compat.py",
+        include_bytes!("../../../../assets/overprint/native/compat.py"),
+    ),
     (
         "secure_models.py",
         include_bytes!("../../../../assets/overprint/native/secure_models.py"),
@@ -117,7 +124,7 @@ fn python() -> PathBuf {
     }
     "python3".into()
 }
-pub(super) async fn package(hub: &Hub, root: &Path, input: &Value) -> Result<Value> {
+pub(super) async fn package(hub: &Arc<Hub>, root: &Path, input: &Value) -> Result<Value> {
     if crate::copy::on() {
         return Err(Failure("403 Forbidden", crate::copy::HOME_ONLY));
     }
@@ -154,6 +161,7 @@ pub(super) async fn package(hub: &Hub, root: &Path, input: &Value) -> Result<Val
                 "Could not prepare native export.",
             )
         })??;
+    let runtime = super::super::kicad::ipc::runtime(hub).await;
     let output = temp.0.join("board.overprint-board");
     let mut cmd = crate::proc::std_cmd(crate::proc::Kind::Local, python());
     cmd.arg(temp.0.join("export.py"))
@@ -162,6 +170,9 @@ pub(super) async fn package(hub: &Hub, root: &Path, input: &Value) -> Result<Val
         .current_dir(&temp.0)
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env_remove("BACKPLANE_GOOGLE_FONTS_API_KEY");
+    if !runtime.cli.is_empty() {
+        cmd.env("SILK_KICAD_CLI", runtime.cli);
+    }
     if input["models"] == true {
         let design = super::super::kicad::canonical::design_root(&root.to_string_lossy());
         let original = super::checked_file(
