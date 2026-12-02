@@ -144,7 +144,7 @@ mod tests {
         let state = |v: &Value, id: &str| v["rail"].as_array().unwrap().iter().find(|r| r["id"] == id).map(|r| r["state"].as_str().unwrap().to_owned());
         let check = |board, sch, mech| {
             let v = picture(&idle);
-            assert_eq!(v["has"], json!({"board":board, "schematic":sch, "mech":mech, "gerbers":false}));
+            assert_eq!(v["has"], json!({"board":board, "schematic":sch, "mech":mech, "gerbers":false,"overprint":board && crate::files::overprint::SDK.is_some()}));
             for (id, enabled) in [("board", board), ("schematic", sch), ("3d", board), ("split", board && sch), ("mech", mech)] {
                 assert_eq!(state(&v, id).as_deref(), Some(if enabled { "off" } else { "disabled" }), "{id}");
             }

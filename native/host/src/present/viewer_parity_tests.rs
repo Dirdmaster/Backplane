@@ -408,6 +408,18 @@ fn strip_removed_commands_rail(v: &mut Value) {
                     let d = at(rail, "3d").unwrap(); rail.insert(d + 1, mech);
                 }
             }
+            // Extend the pinned main snapshot with the explicitly added Silk capability.
+            // All legacy fields, rows and states are still compared in full.
+            if let Some(has)=map.get_mut("has").and_then(Value::as_object_mut) {
+                let enabled=has.get("board")==Some(&json!(true)) && crate::files::overprint::SDK.is_some();
+                has.insert("overprint".into(),json!(enabled));
+                if enabled {
+                    if let Some(rail)=map.get_mut("rail").and_then(Value::as_array_mut){
+                        let after=rail.iter().position(|row|row["id"]=="board").map(|i|i+1).unwrap_or(0);
+                        rail.insert(after,json!({"id":"overprint","label":"silk","icon":"layers","group":"design","key":"","state":"off"}));
+                    }
+                }
+            }
             for x in map.values_mut() { strip_removed_commands_rail(x); }
         }
         _ => {}

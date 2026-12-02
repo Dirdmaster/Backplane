@@ -1533,7 +1533,13 @@ mod tests {
             let own = d.join(format!("own-{cli}.cmd")); std::fs::write(&own, "@echo off\r\nbun \"%~dp0\\s.ts\" %*\r\n").unwrap();
             plan(&own, v, true, &n).unwrap_or_else(|e| panic!("{cli}: {e}"));
             let win: Vec<String> = v.iter().map(|x| x.replace(&*d.to_string_lossy(), "C:\\Users\\x")).collect(); // this test's folders as Windows has them (a `/` path is Unix's)
-            for l in [Launcher::Batch, Launcher::Sh] { carries(l, &win).unwrap_or_else(|e| panic!("{cli} through {l:?}: {e}")) }
+            for l in [Launcher::Batch, Launcher::Sh] {
+                if *cli=="codex" && l==Launcher::Sh {
+                    // Codex's TOML overrides contain quotes: a non-npm Git sh launcher
+                    // must refuse them, as the command-line guard documents.
+                    assert!(carries(l,&win).unwrap_err().contains("Git's sh"));
+                } else {carries(l, &win).unwrap_or_else(|e| panic!("{cli} through {l:?}: {e}"));}
+            }
             check_cmdline(&own, &[], &win, true).unwrap_or_else(|e| panic!("{cli} cmdline guard: {e}"));
         }
         // Guard refuses oversized command lines before CreateProcess on Windows
