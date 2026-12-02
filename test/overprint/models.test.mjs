@@ -70,6 +70,16 @@ test('native assembled snapshots follow component placement and refuse external 
    current=c;
    await page.waitForFunction(expected=>document.querySelector('overprint-editor').controller.getDocument().board.sourceSnapshot.boardId==='ipc:'+expected,hash(c.source));
    assert.deepEqual(await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().board.models.includedReferences),['R1']);
+   if(process.env.SILK_FORK_CLI){
+    const future=join(project,'future.kicad_pcb'),output=join(project,'future.overprint-board');
+    await copyFile(new URL('fixtures/native-fork-live.kicad_pcb',import.meta.url),future);
+    const source=await readFile(future,'utf8');
+    execFileSync(python,['assets/overprint/native/export.py',future,output,future,project],{env:{...process.env,SILK_KICAD_CLI:process.env.SILK_FORK_CLI}});
+    current={source,packageBytes:await readFile(output)};
+    await page.waitForFunction(expected=>document.querySelector('overprint-editor').controller.getDocument().board.sourceSnapshot.boardId==='ipc:'+expected,hash(source));
+    assert.deepEqual(await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().board.models.includedReferences),['R1']);
+   }
+
   }finally{await browser?.close();await new Promise(r=>server.close(r));}
   const nested=await produce('boards/nested',15,12,0,'front','../resistor.step');assert.deepEqual(nested.report.includedReferences,['R1']);
   const denied=await produce('outside',15,12,0,'front','../outside.step');assert.deepEqual(denied.report.includedReferences,[]);assert.equal(denied.files['models/components.glb'],undefined);
