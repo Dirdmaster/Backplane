@@ -45,7 +45,7 @@ export const applyCommand = async (session, command, save, signal) => {
   } else if (tool === 'overprint_replace_svg') {
     await session.editor.replaceGraphic(id,new File([args.svg],'replacement.svg',{type:'image/svg+xml'}),{signal,deadline:command.deadline});
   } else if (tool === 'overprint_recolor') {
-    session.editor.recolorGraphic(id,args.from ?? null,args.to);
+    await session.editor.recolorGraphic(id,args.from ?? null,args.to,{signal,deadline:command.deadline});
   } else if (tool === 'overprint_background') {
     session.editor.setMaskColor(args.color);
   } else if (tool === 'overprint_layer') {

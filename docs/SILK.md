@@ -7,12 +7,17 @@ even when the thread's code uses a worktree, and saves artwork to a sibling
 replacing the sidecar. Bring the board and sidecar together when copying a
 project into a different worktree.
 
-Build the pinned SDK from the Overprint source checkout, then bundle it and
-point the hub build at the result:
+Use a clean Overprint worktree at the public revision in
+`deploy/native-overprint.lock.json`. Apply the indexed compatibility patch before
+building. It preserves the host commands, placement guides and embedded keyboard
+boundaries used by Silk. The bundler verifies both the patch hash and source diff:
 
 ```sh
 root="$PWD"
-OVERPRINT_SOURCE=/absolute/path/to/overprint node scripts/build-native-overprint.mjs
+sdk=/absolute/path/to/overprint-worktree
+git -C "$sdk" apply --index "$root/deploy/native-overprint-sdk.patch"
+(cd "$sdk" && bun install --frozen-lockfile && bun run --cwd packages/editor build)
+OVERPRINT_SOURCE="$sdk" node scripts/build-native-overprint.mjs
 (cd native/host && BACKPLANE_OVERPRINT_DIR="$root/build/overprint-assets" \
   ../../scripts/cargo-q build --offline --locked --bin backplane-hub)
 (cd native/gpui && ../../scripts/cargo-q build --offline --locked --features cef --bins)

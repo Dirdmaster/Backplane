@@ -1,0 +1,2049 @@
+diff --git a/apps/web/app/components/artwork/DrawingCanvas.vue b/apps/web/app/components/artwork/DrawingCanvas.vue
+index ec77c5f2399909a3823b5990d240dbc2c149b6b8..8a322b8cafca435f5ec50d512e304ac468763e34 100644
+--- a/apps/web/app/components/artwork/DrawingCanvas.vue
++++ b/apps/web/app/components/artwork/DrawingCanvas.vue
+@@ -1,4 +1,5 @@
+ <script setup lang="ts">
++import { useEditorKeyboard } from '../../composables/editor/editorState'
+ import { svgImageAttributes } from '../../utils/svgImage'
+ import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
+ import { useCanvasToolState } from '../../composables/canvas/useCanvasToolState'
+@@ -115,13 +116,13 @@ const escape = (event: KeyboardEvent) => {
+   if (event.key === 'Escape' && editorOwnsEvent(editor, event)) cancel()
+ }
+ watch([active, () => props.side, board], cancel)
++useEditorKeyboard(editor, 'keydown', escape)
+ onMounted(() => {
+-  window.addEventListener('keydown', escape)
+   window.addEventListener('blur', cancel)
+ })
+ onBeforeUnmount(() => {
+   cancel()
+-  window.removeEventListener('keydown', escape)
++
+   window.removeEventListener('blur', cancel)
+ })
+ </script>
+diff --git a/apps/web/app/components/board/BoardProperties.vue b/apps/web/app/components/board/BoardProperties.vue
+index 207a1f611bbb6414275997b58504015e09cbee88..db500f3b870d12ea6c9bdfc15a178d7ca5d89abd 100644
+--- a/apps/web/app/components/board/BoardProperties.vue
++++ b/apps/web/app/components/board/BoardProperties.vue
+@@ -6,6 +6,7 @@ import type { BoardPackage } from '../../utils/boardPackage'
+ defineProps<{ board: BoardPackage }>()
+ const mask = defineModel<string>('mask', { required: true })
+ const presets = [
++  { name: 'Matte black', color: '#161616' },
+   { name: 'Black', color: '#202723' },
+   { name: 'White', color: '#ebece5' },
+   { name: 'Green', color: '#185c39' },
+diff --git a/apps/web/app/components/board/PlacementGridControls.vue b/apps/web/app/components/board/PlacementGridControls.vue
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c15764ba1adb73c3cb966955e64696ef4c52623
+--- /dev/null
++++ b/apps/web/app/components/board/PlacementGridControls.vue
+@@ -0,0 +1,191 @@
++<script setup lang="ts">
++import { computed, ref } from 'vue'
++import { useComposition } from '../../composables/project/useComposition'
++import { usePlacementGuides } from '../../composables/canvas/usePlacementGuides'
++import { placementGrid, validatePlacement, type PlacementSide } from '../../utils/placement'
++const { board, placement, side } = useComposition()
++const { visible, drawing, pending } = usePlacementGuides()
++const expanded = ref(false)
++const name = ref('')
++const error = ref('')
++const grid = computed(() =>
++  placementGrid(board.value!.bounds, placement.value, side.value as PlacementSide)
++)
++const toggle = () => {
++  visible.value = !visible.value
++  if (!visible.value) {
++    drawing.value = false
++    pending.value = undefined
++  }
++}
++const resize = (event: Event) => {
++  try {
++    placement.value = validatePlacement(
++      { ...placement.value, cellSize: Number((event.target as HTMLInputElement).value) },
++      board.value!.bounds
++    )
++    error.value = ''
++  } catch (value) {
++    error.value = (value as Error).message
++  }
++}
++const draw = () => {
++  visible.value = true
++  pending.value = undefined
++  drawing.value = !drawing.value
++  error.value = ''
++}
++const save = () => {
++  if (!pending.value) return
++  try {
++    placement.value = validatePlacement(
++      {
++        ...placement.value,
++        regions: [
++          ...placement.value.regions,
++          {
++            ...pending.value,
++            id: crypto.randomUUID(),
++            name: name.value.trim(),
++            side: side.value as PlacementSide
++          }
++        ]
++      },
++      board.value!.bounds
++    )
++    pending.value = undefined
++    name.value = ''
++    error.value = ''
++  } catch (value) {
++    error.value = (value as Error).message
++  }
++}
++const remove = (id: string) => {
++  placement.value = {
++    ...placement.value,
++    regions: placement.value.regions.filter((region) => region.id !== id)
++  }
++}
++</script>
++<template>
++  <div
++    class="absolute left-5 top-4 z-20 flex items-start gap-2 text-xs"
++    data-placement-controls
++  >
++    <button
++      type="button"
++      class="rounded-lg border border-line bg-surface px-3 py-2 shadow-sm"
++      :aria-pressed="visible"
++      @click="toggle"
++    >
++      Placement grid
++    </button>
++    <div class="relative">
++      <button
++        type="button"
++        class="rounded-lg border border-line bg-surface px-3 py-2 shadow-sm"
++        :aria-expanded="expanded"
++        @click="expanded = !expanded"
++      >
++        Regions &amp; scale
++      </button>
++      <section
++        v-if="expanded"
++        class="absolute left-0 top-11 flex w-64 flex-col gap-3 rounded-xl border border-line bg-surface p-3 shadow-lg"
++        aria-label="Placement guides"
++      >
++        <p class="text-muted">
++          {{ side === 'back' ? 'Back' : 'Front' }} view. A1 is top left. Guides stay out of artwork
++          exports.
++        </p>
++        <label class="flex items-center justify-between gap-2">
++          Cell size (mm)
++          <input
++            aria-label="Placement cell size in millimetres"
++            type="number"
++            min="0.5"
++            max="1000"
++            step="0.5"
++            class="w-20 rounded border border-line bg-surface p-1"
++            :value="placement.cellSize"
++            @change="resize"
++          />
++        </label>
++        <p
++          v-if="grid.cellSize !== placement.cellSize"
++          class="text-muted"
++        >
++          Showing {{ grid.cellSize }} mm cells to keep the grid readable.
++        </p>
++        <button
++          type="button"
++          class="rounded border border-line px-2 py-2"
++          :aria-pressed="drawing"
++          @click="draw"
++        >
++          {{ drawing ? 'Cancel drawing region' : 'Draw region' }}
++        </button>
++        <p
++          v-if="drawing"
++          role="status"
++        >
++          Drag a rectangle on the board.
++        </p>
++        <form
++          v-if="pending"
++          class="flex flex-col gap-2"
++          @submit.prevent="save"
++        >
++          <label>
++            Region name
++            <input
++              v-model="name"
++              aria-label="Region name"
++              maxlength="80"
++              required
++              class="mt-1 w-full rounded border border-line bg-surface p-2"
++            />
++          </label>
++          <button
++            type="submit"
++            class="rounded border border-line px-2 py-2"
++          >
++            Save region
++          </button>
++          <button
++            type="button"
++            @click="pending = undefined"
++          >
++            Discard region
++          </button>
++        </form>
++        <ul
++          v-if="grid.regions.length"
++          class="flex max-h-40 flex-col gap-2 overflow-auto"
++          aria-label="Named placement regions"
++        >
++          <li
++            v-for="region in grid.regions"
++            :key="region.id"
++            class="flex items-center justify-between gap-2"
++          >
++            <span class="truncate">{{ region.name }}</span>
++            <button
++              type="button"
++              :aria-label="`Delete region ${region.name}`"
++              @click="remove(region.id)"
++            >
++              Delete
++            </button>
++          </li>
++        </ul>
++        <p
++          v-if="error"
++          role="alert"
++        >
++          {{ error }}
++        </p>
++      </section>
++    </div>
++  </div>
++</template>
+diff --git a/apps/web/app/components/board/PlacementGridOverlay.vue b/apps/web/app/components/board/PlacementGridOverlay.vue
+new file mode 100644
+index 0000000000000000000000000000000000000000..99847aa631a45637c0db71f9b9c2ef86cb23a821
+--- /dev/null
++++ b/apps/web/app/components/board/PlacementGridOverlay.vue
+@@ -0,0 +1,175 @@
++<script setup lang="ts">
++import { computed, ref, watch } from 'vue'
++import { useComposition } from '../../composables/project/useComposition'
++import { usePlacementGuides } from '../../composables/canvas/usePlacementGuides'
++import { placementGrid, type PlacementBounds, type PlacementSide } from '../../utils/placement'
++const { board, placement, side } = useComposition()
++const { visible, drawing, pending } = usePlacementGuides()
++const grid = computed(() =>
++  placementGrid(board.value!.bounds, placement.value, side.value as PlacementSide)
++)
++const start = ref<{ x: number; y: number; pointer: number }>()
++const current = ref<PlacementBounds>()
++const visual = (bounds: PlacementBounds) => ({
++  ...bounds,
++  x:
++    side.value === 'back'
++      ? 2 * board.value!.bounds.x + board.value!.bounds.width - bounds.x - bounds.width
++      : bounds.x
++})
++const point = (event: PointerEvent) => {
++  const matrix = (event.currentTarget as SVGGraphicsElement).getScreenCTM()
++  if (!matrix) return
++  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
++  const b = grid.value.bounds
++  return {
++    x: Math.max(b.x, Math.min(b.x + b.width, p.x)),
++    y: Math.max(b.y, Math.min(b.y + b.height, p.y))
++  }
++}
++const down = (event: PointerEvent) => {
++  if (event.button !== 0) return
++  const p = point(event)
++  if (!p) return
++  event.stopPropagation()
++  event.preventDefault()
++  pending.value = undefined
++  start.value = { ...p, pointer: event.pointerId }
++  current.value = { ...p, width: 0, height: 0 }
++  ;(event.currentTarget as Element).setPointerCapture(event.pointerId)
++}
++const move = (event: PointerEvent) => {
++  if (!start.value || event.pointerId !== start.value.pointer) return
++  const p = point(event)
++  if (p)
++    current.value = {
++      x: Math.min(start.value.x, p.x),
++      y: Math.min(start.value.y, p.y),
++      width: Math.abs(p.x - start.value.x),
++      height: Math.abs(p.y - start.value.y)
++    }
++}
++const up = (event: PointerEvent) => {
++  if (!start.value || event.pointerId !== start.value.pointer) return
++  move(event)
++  if (current.value && current.value.width >= 0.1 && current.value.height >= 0.1) {
++    pending.value = visual(current.value)
++  }
++  start.value = undefined
++  current.value = undefined
++  drawing.value = false
++}
++const cancel = () => {
++  start.value = undefined
++  current.value = undefined
++}
++watch([board, side], () => {
++  cancel()
++  pending.value = undefined
++  drawing.value = false
++})
++</script>
++<template>
++  <g
++    v-if="visible"
++    data-placement-grid="true"
++    pointer-events="none"
++    aria-label="Placement grid"
++  >
++    <g
++      v-for="cell in grid.cells"
++      :key="cell.ref"
++      :data-placement-cell="cell.ref"
++    >
++      <rect
++        v-bind="visual(cell.bounds)"
++        fill="none"
++        stroke="#9bd5ff"
++        stroke-opacity=".45"
++        stroke-width=".7"
++        vector-effect="non-scaling-stroke"
++      />
++      <text
++        :x="visual(cell.bounds).x + 0.35"
++        :y="cell.bounds.y + 1.15"
++        font-size=".9"
++        fill="#e6f5ff"
++        stroke="#132b3c"
++        stroke-width=".12"
++        paint-order="stroke"
++        font-family="sans-serif"
++      >
++        {{ cell.ref }}
++      </text>
++    </g>
++    <text
++      :x="grid.bounds.x"
++      :y="grid.bounds.y - 0.9"
++      font-size="1.1"
++      fill="currentColor"
++      font-family="sans-serif"
++    >
++      {{ side === 'back' ? 'Back' : 'Front' }} · {{ grid.cellSize }} mm cells ·
++      {{ grid.bounds.width }} × {{ grid.bounds.height }} mm
++    </text>
++  </g>
++  <g
++    v-if="visible"
++    data-placement-regions="true"
++    pointer-events="none"
++  >
++    <g
++      v-for="region in grid.regions"
++      :key="region.id"
++    >
++      <rect
++        v-bind="visual(region)"
++        fill="#ffce7030"
++        stroke="#ffce70"
++        stroke-dasharray="1 .6"
++        stroke-width="1.2"
++        vector-effect="non-scaling-stroke"
++      />
++      <text
++        :x="visual(region).x + 0.35"
++        :y="region.y + region.height - 0.4"
++        font-size="1"
++        fill="#ffe4a3"
++        stroke="#30210e"
++        stroke-width=".15"
++        paint-order="stroke"
++        font-family="sans-serif"
++      >
++        {{ region.name }}
++      </text>
++    </g>
++    <rect
++      v-if="pending"
++      v-bind="visual(pending)"
++      fill="#ffce7030"
++      stroke="#ffce70"
++      stroke-width="1.5"
++      vector-effect="non-scaling-stroke"
++    />
++    <rect
++      v-if="current"
++      v-bind="current"
++      fill="#ffce7030"
++      stroke="#ffce70"
++      stroke-width="1.5"
++      vector-effect="non-scaling-stroke"
++    />
++  </g>
++  <rect
++    v-if="visible && drawing"
++    data-placement-draw="true"
++    v-bind="grid.bounds"
++    fill="transparent"
++    class="cursor-crosshair"
++    @pointerdown="down"
++    @pointermove="move"
++    @pointerup="up"
++    @pointercancel="cancel"
++    @lostpointercapture="cancel"
++  />
++</template>
+diff --git a/apps/web/app/components/editor/BoardEditor.vue b/apps/web/app/components/editor/BoardEditor.vue
+index 8ba5a0a2b040e7fea096b421dbad0b52da8ebcdf..312200eecf6a9e7bcb3df73d3cae6fdf6d1cae21 100644
+--- a/apps/web/app/components/editor/BoardEditor.vue
++++ b/apps/web/app/components/editor/BoardEditor.vue
+@@ -1,4 +1,5 @@
+ <script setup lang="ts">
++import { useEditorKeyboard } from '../../composables/editor/editorState'
+ import { useArtwork } from '../../composables/artwork/useArtwork'
+ import { useCanvasView } from '../../composables/canvas/useCanvasView'
+ import { useMarqueeSelection } from '../../composables/canvas/useMarqueeSelection'
+@@ -10,6 +11,8 @@ import BoardFace from '../board/BoardFace.vue'
+ import BoardModelPreview from '../board/BoardModelPreview.vue'
+ import BoardViewControls from '../board/BoardViewControls.vue'
+ import BoardZoomControls from '../board/BoardZoomControls.vue'
++import PlacementGridOverlay from '../board/PlacementGridOverlay.vue'
++import PlacementGridControls from '../board/PlacementGridControls.vue'
+ import BoardInspector from './BoardInspector.vue'
+ import CanvasTools from './CanvasTools.vue'
+ import { ref, computed, watch, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
+@@ -110,8 +113,8 @@ const artworkKey = (event: KeyboardEvent) => {
+     removeSelected()
+   }
+ }
+-onMounted(() => window.addEventListener('keydown', artworkKey))
+-onBeforeUnmount(() => window.removeEventListener('keydown', artworkKey))
++useEditorKeyboard(editorState, 'keydown', artworkKey)
++
+ const { side, silk, maskColor, components, board: compositionBoard } = useComposition()
+ watch(
+   side,
+@@ -315,6 +318,7 @@ const focusCanvas = (event: PointerEvent) => {
+       ref="viewport"
+       class="relative min-h-128 min-w-0 flex-1 overflow-hidden md:min-h-0"
+     >
++      <PlacementGridControls v-if="!modelView" />
+       <CanvasTools
+         :tools="ui.tools"
+         :orientation="ui.orientation"
+@@ -328,7 +332,7 @@ const focusCanvas = (event: PointerEvent) => {
+         :show-paint-target="ui.showPaintTarget"
+         v-if="!canvasOnly && !modelView && compactLayout && active === 'paint'"
+         compact
+-        class="absolute left-20 top-4 z-10"
++        class="absolute left-20 top-16 z-10"
+       />
+       <PaintCursor v-if="!modelView && active === 'paint'" />
+       <svg
+@@ -376,6 +380,7 @@ const focusCanvas = (event: PointerEvent) => {
+             @error="graphicError = $event"
+           />
+         </g>
++        <PlacementGridOverlay />
+         <rect
+           v-if="marquee.bounds.value"
+           data-selection-marquee
+@@ -406,6 +411,7 @@ const focusCanvas = (event: PointerEvent) => {
+     <div
+       v-if="!canvasOnly"
+       ref="inspector"
++      part="inspector-shell"
+       class="mx-4 flex min-h-0 md:pointer-events-none md:absolute md:bottom-0 md:right-4 md:top-0 md:mx-0 md:w-76"
+     >
+       <BoardInspector
+diff --git a/apps/web/app/components/editor/BoardInspector.vue b/apps/web/app/components/editor/BoardInspector.vue
+index 643455fda0aad2ab4e5bc65126d274de9c6a3a06..2be6b45bdaa27cc4a335e0f1f8b20f6f148e1af5 100644
+--- a/apps/web/app/components/editor/BoardInspector.vue
++++ b/apps/web/app/components/editor/BoardInspector.vue
+@@ -68,6 +68,7 @@ const mask = defineModel<string>('mask', { required: true })
+ </script>
+ <template>
+   <aside
++    part="inspector"
+     class="flex w-full shrink-0 flex-col overflow-hidden rounded-2xl bg-surface text-xs shadow-lg md:max-h-full md:w-76 md:self-start"
+     aria-label="Board properties"
+   >
+diff --git a/apps/web/app/components/paint/LivePaintCanvas.vue b/apps/web/app/components/paint/LivePaintCanvas.vue
+index 4a98bf0f8b4c0db07b47581deb978b7232ca5c18..96e238f8f0f09f68bc53b6ea1e95d86774c6fda4 100644
+--- a/apps/web/app/components/paint/LivePaintCanvas.vue
++++ b/apps/web/app/components/paint/LivePaintCanvas.vue
+@@ -1,4 +1,5 @@
+ <script setup lang="ts">
++import { useEditorKeyboard } from '../../composables/editor/editorState'
+ import {
+   useEditorState,
+   editorOwnsEvent,
+@@ -544,6 +545,7 @@ const releaseAlt = (event: KeyboardEvent) => {
+     refreshHover()
+   }
+ }
++useEditorKeyboard(editorState, 'keydown', key)
+ onMounted(() => {
+   surfaces.set(surfaceKey, {
+     contains: (x, y) => {
+@@ -567,7 +569,6 @@ onMounted(() => {
+   })
+   window.addEventListener('keyup', releaseAlt)
+   window.addEventListener('blur', blur)
+-  window.addEventListener('keydown', key)
+ })
+ onBeforeUnmount(() => {
+   surfaces.delete(surfaceKey)
+@@ -577,7 +578,6 @@ onBeforeUnmount(() => {
+   artworkPaint?.dispose()
+   samplePaint?.dispose()
+   window.removeEventListener('blur', blur)
+-  window.removeEventListener('keydown', key)
+ })
+ </script>
+ 
+diff --git a/apps/web/app/composables/artwork/useLayerDrag.ts b/apps/web/app/composables/artwork/useLayerDrag.ts
+index a4e7d2d45aa831f5cedcf1aa62dbf25e67952d0c..6c9548a5f9c82800e0e0d4388e18a2a11a7b6f13 100644
+--- a/apps/web/app/composables/artwork/useLayerDrag.ts
++++ b/apps/web/app/composables/artwork/useLayerDrag.ts
+@@ -1,4 +1,4 @@
+-import { useEditorRef } from '../editor/editorState'
++import { useEditorState, useEditorRef, useEditorKeyboard } from '../editor/editorState'
+ import { useArtwork } from './useArtwork'
+ import { onMounted, onBeforeUnmount } from 'vue'
+ import { isArtworkLocked, type Artwork } from '../../utils/artwork'
+@@ -43,7 +43,8 @@ export const useLayerDrag = () => {
+     if (!row.contains(event.relatedTarget as Node | null)) dropTarget.value = null
+   }
+   const key = (event: KeyboardEvent) => { if (event.key === 'Escape') clear() }
+-  onMounted(() => { window.addEventListener('keydown', key); window.addEventListener('blur', clear) })
+-  onBeforeUnmount(() => { window.removeEventListener('keydown', key); window.removeEventListener('blur', clear) })
++  useEditorKeyboard(useEditorState(), 'keydown', key)
++  onMounted(() => window.addEventListener('blur', clear))
++  onBeforeUnmount(() => window.removeEventListener('blur', clear))
+   return { dragging, dropTarget, start, over, drop, clear, leave }
+ }
+diff --git a/apps/web/app/composables/artwork/useTextDrawing.ts b/apps/web/app/composables/artwork/useTextDrawing.ts
+index a6be10533887f2e8b9cbbdbca7a0f72006234e77..d3dbcdedb1a55c0788a1e80f0eeda2a9d38a569f 100644
+--- a/apps/web/app/composables/artwork/useTextDrawing.ts
++++ b/apps/web/app/composables/artwork/useTextDrawing.ts
+@@ -12,26 +12,28 @@ export const useTextDrawing = () => {
+   let alive = true, generation = 0
+   const cancelEdit = () => { generation++; lastEdit = undefined; committedItem.value = undefined }
+   onScopeDispose(() => { alive = false; generation++ })
+-  const addText = async (definition: TextDefinition, side: string, x: number, y: number) => {
++  const addText = async (definition: TextDefinition, side: string, x: number, y: number, beforeCommit?: () => void, select = true) => {
+     if (!['front', 'back'].includes(side) || ![x, y].every(n => Number.isFinite(n) && Math.abs(n) <= 10000)) throw new Error('Invalid text placement.')
+     const currentBoard = board.value, operation = ++generation
+     const parentId = artwork.destination(side)
+     const rendered = await outlineText(definition)
+     if (!alive || currentBoard !== board.value || operation !== generation) return null
++    beforeCommit?.()
+     if (!artwork.canAdd.value) throw new Error('This project already has 100 layers, folders, and graphics.')
+     const id = crypto.randomUUID()
+     artwork.checkpoint()
+     artwork.items.value.push({ id, name: 'Text', side, x, y, rotation: 0, visible: true, parentId: artwork.items.value.some(item => item.id === parentId && item.kind && item.side === side) ? parentId : undefined, ...rendered })
+-    artwork.selection.value = id
++    if (select) artwork.selection.value = id
+     return id
+   }
+-  const editText = async (id: string, patch: Partial<TextDefinition>, group?: object) => {
++  const editText = async (id: string, patch: Partial<TextDefinition>, group?: object, beforeCommit?: () => void) => {
+     const item = artwork.items.value.find(item => item.id === id)
+     if (item?.drawing?.type !== 'text') throw new Error('Select editable text.')
+     if (!artwork.canPatch(id, { source: item.source })) return false
+     const currentBoard = board.value, operation = ++generation
+     const rendered = await outlineText({ ...physicalText(item), ...patch })
+     if (!alive || currentBoard !== board.value || operation !== generation || artwork.items.value.find(value => value.id === id) !== item || !artwork.canPatch(id, { source: rendered.source })) return false
++    beforeCommit?.()
+     if (item.source === rendered.source && JSON.stringify(item.drawing) === JSON.stringify(rendered.drawing)) return true
+     const now = Date.now()
+     const merge = group && lastEdit?.group === group && lastEdit.item === item && lastEdit.history === artwork.past.value && !artwork.future.value.length && now - lastEdit.time < 1000
+diff --git a/apps/web/app/composables/canvas/useCanvasTools.ts b/apps/web/app/composables/canvas/useCanvasTools.ts
+index 37c0fd194dbc43bead7489b17660bf928fd9acec..0aa80fef10b1316830518a386487ab9b9498afed 100644
+--- a/apps/web/app/composables/canvas/useCanvasTools.ts
++++ b/apps/web/app/composables/canvas/useCanvasTools.ts
+@@ -1,5 +1,5 @@
+-import { useEditorState, editorOwnsEvent, editorEventTarget, type EditorState } from '../editor/editorState'
+-import { onMounted, onBeforeUnmount } from 'vue'
++import { useEditorState, useEditorKeyboard, editorOwnsEvent, editorEventTarget, type EditorState } from '../editor/editorState'
++import { effectScope, onMounted, onBeforeUnmount } from 'vue'
+ import { shortcutTool } from '../../utils/canvasTools'
+ import { useCanvasToolState } from './useCanvasToolState'
+ // Canvas, toolbar and independent parts share one listener per editor session.
+@@ -27,11 +27,12 @@ export const useCanvasTools = () => {
+     }
+     const release = (event: KeyboardEvent) => { if (event.code === 'Space') holdingSpace.value = false }
+     const reset = () => { holdingSpace.value = false }
+-    window.addEventListener('keydown', keyDown)
++    const scope = effectScope(true)
++    scope.run(() => useEditorKeyboard(state, 'keydown', keyDown))
+     window.addEventListener('keyup', release)
+     window.addEventListener('blur', reset)
+     subscriptions.set(state, { count: 1, remove: () => {
+-      window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', release); window.removeEventListener('blur', reset); reset()
++      scope.stop(); window.removeEventListener('keyup', release); window.removeEventListener('blur', reset); reset()
+     } })
+   })
+   onBeforeUnmount(() => {
+diff --git a/apps/web/app/composables/canvas/usePlacementGuides.ts b/apps/web/app/composables/canvas/usePlacementGuides.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..22aa85bf3bbbaec9e66dd066ef0f11bc0f60dea3
+--- /dev/null
++++ b/apps/web/app/composables/canvas/usePlacementGuides.ts
+@@ -0,0 +1,7 @@
++import { useEditorRef } from '../editor/editorState'
++import type { PlacementBounds } from '../../utils/placement'
++export const usePlacementGuides = () => ({
++  visible: useEditorRef('placement-visible', () => false),
++  drawing: useEditorRef('placement-drawing', () => false),
++  pending: useEditorRef<PlacementBounds | undefined>('placement-pending', () => undefined),
++})
+diff --git a/apps/web/app/composables/editor/editorState.ts b/apps/web/app/composables/editor/editorState.ts
+index f65bb8685c5c0f76d6a29f472eba9f0e6d9b47cf..db4b3e2c93865179092697ecd3a465590ef8bfc9 100644
+--- a/apps/web/app/composables/editor/editorState.ts
++++ b/apps/web/app/composables/editor/editorState.ts
+@@ -1,8 +1,8 @@
+-import { inject, ref, shallowRef, type InjectionKey, type Ref } from 'vue'
++import { inject, ref, shallowRef, shallowReactive, watchPostEffect, type InjectionKey, type Ref } from 'vue'
+ 
+ export const createEditorState = (globalShortcuts = false) => ({
+   globalShortcuts,
+-  roots: new Set<HTMLElement>(),
++  roots: shallowReactive(new Set<HTMLElement>()),
+   viewport: shallowRef<{ fit: () => void; zoomBy: (factor: number) => void; focus?: (bounds: { x: number; y: number; width: number; height: number; side?: string }) => void } | null>(null),
+   values: new Map<string, Ref>(),
+   root: shallowRef<HTMLElement | null>(null),
+@@ -23,3 +23,28 @@ export const editorOwnsEvent = (state: EditorState, event: Event) =>
+   state.globalShortcuts || [state.root.value, ...state.roots].some(root => root && event.composedPath().includes(root))
+ export const editorEventTarget = (event: Event) =>
+   event.composedPath().find(node => node instanceof HTMLElement) as HTMLElement | undefined
++
++// Listen inside embedded roots before a host stops bubbling keyboard events.
++// Standalone editors retain their document-wide shortcuts. A canvas and its
++// containing surface can both be roots, so handle each event only once.
++export const useEditorKeyboard = (
++  state: EditorState,
++  type: 'keydown' | 'keyup',
++  handler: (event: KeyboardEvent) => void,
++) => {
++  const seen = new WeakSet<Event>()
++  const listener = (event: Event) => {
++    if (seen.has(event)) return
++    seen.add(event)
++    handler(event as KeyboardEvent)
++  }
++  return watchPostEffect(onCleanup => {
++    const targets: EventTarget[] = state.globalShortcuts
++      ? [window]
++      : [...new Set([state.root.value, ...state.roots].filter((root): root is HTMLElement => !!root))]
++    for (const target of targets) target.addEventListener(type, listener)
++    onCleanup(() => {
++      for (const target of targets) target.removeEventListener(type, listener)
++    })
++  })
++}
+diff --git a/apps/web/app/composables/project/useComposition.ts b/apps/web/app/composables/project/useComposition.ts
+index d05b4dbf5b2febbec5ad80a8856ec20ee6565d94..d8f4747a695840e491a31286cb41725165668bb6 100644
+--- a/apps/web/app/composables/project/useComposition.ts
++++ b/apps/web/app/composables/project/useComposition.ts
+@@ -1,3 +1,4 @@
++import { defaultPlacement, type Placement } from '../../utils/placement'
+ import { useArtwork } from '../artwork/useArtwork'
+ import { useEditorRef } from '../editor/editorState'
+ import type { BoardPackage } from '../../utils/boardPackage'
+@@ -9,12 +10,14 @@ export const useComposition = () => {
+   const silk = useEditorRef('composition-silk', () => true)
+   const maskColor = useEditorRef('composition-mask', () => '#202723')
+   const components = useEditorRef('composition-fabrication', () => false)
++  const placement = useEditorRef<Placement>('composition-placement', defaultPlacement)
+   const palette = useEditorRef<PaletteColor[]>('composition-palette', () => [])
+   const generation = useEditorRef('composition-generation', () => 0)
+   const { reset } = useArtwork()
+   const openBoard = (next: BoardPackage) => {
+     generation.value++
+     reset()
++    placement.value = defaultPlacement()
+     side.value = 'front'
+     silk.value = true
+     maskColor.value = '#202723'
+@@ -22,5 +25,5 @@ export const useComposition = () => {
+     palette.value = []
+     board.value = next
+   }
+-  return { board, side, silk, maskColor, components, palette, openBoard, generation }
++  return { board, side, silk, maskColor, components, palette, placement, openBoard, generation }
+ }
+diff --git a/apps/web/app/composables/project/useProjectStorage.ts b/apps/web/app/composables/project/useProjectStorage.ts
+index a4ea36243c2403e8f98a6db068c23dd83c44027f..a4ba1db40c52250beb2df0c2201b0bf599aac286 100644
+--- a/apps/web/app/composables/project/useProjectStorage.ts
++++ b/apps/web/app/composables/project/useProjectStorage.ts
+@@ -1,3 +1,4 @@
++import { defaultPlacement } from '../../utils/placement'
+ import { loadComposition } from '~/utils/compositionStore'
+ import { parseProject, type Composition } from '~/utils/project'
+ import { createProject, migrateLegacyProject, deleteProject, getWorkspaceMeta, listProjects, loadProject, projectThumbnail, saveProject, setWorkspaceMeta, type WorkspaceProjectRecord } from '~/utils/workspaceStore'
+@@ -5,7 +6,7 @@ import { useWorkspaceNotice } from './useWorkspaceNotice'
+ 
+ // Install once at the page root; all switches pass through the serialized save queue.
+ export const useProjectStorage = () => {
+-  const { board, side, silk, maskColor, components, palette, generation } = useComposition()
++  const { board, side, silk, maskColor, components, palette, placement, generation } = useComposition()
+   const { items, selection, past, future } = useArtwork()
+   const { notice: status, show: showStatus, dismiss: dismissStatus } = useWorkspaceNotice()
+   const projects = ref<WorkspaceProjectRecord[]>([])
+@@ -18,10 +19,10 @@ export const useProjectStorage = () => {
+   let queue = Promise.resolve(true)
+   let leavingAfterSave = false
+   const refresh = async () => { projects.value = (await listProjects()).sort((a, b) => b.updatedAt - a.updatedAt) }
+-  const snapshot = (): Composition => JSON.parse(JSON.stringify({ version: 1, board: board.value!, artwork: items.value, side: side.value, silk: silk.value, mask: maskColor.value, fabrication: components.value, palette: palette.value }))
++  const snapshot = (): Composition => JSON.parse(JSON.stringify({ version: 1, board: board.value!, artwork: items.value, side: side.value, silk: silk.value, mask: maskColor.value, fabrication: components.value, palette: palette.value, placement: placement.value }))
+   const apply = (p: Composition) => {
+     applying = true
+-    board.value = p.board; items.value = p.artwork; side.value = p.side; silk.value = p.silk; maskColor.value = p.mask; components.value = p.fabrication; palette.value = p.palette ?? []
++    board.value = p.board; items.value = p.artwork; side.value = p.side; silk.value = p.silk; maskColor.value = p.mask; components.value = p.fabrication; palette.value = p.palette ?? []; placement.value = p.placement ?? defaultPlacement()
+     selection.value = null; past.value = []; future.value = []
+     applying = false
+   }
+@@ -167,7 +168,7 @@ export const useProjectStorage = () => {
+     initialized.value = true
+   })
+   watch(generation, () => { active.value = undefined; blocked = false }, { flush: 'sync' })
+-  watch([board, items, side, silk, maskColor, components, palette], () => {
++  watch([board, items, side, silk, maskColor, components, palette, placement], () => {
+     if (!initialized.value || blocked || applying) return
+     clearTimeout(timer); timer = setTimeout(() => void save(), 250)
+   }, { deep: true, flush: 'sync' })
+diff --git a/apps/web/app/utils/boardPackage.ts b/apps/web/app/utils/boardPackage.ts
+index ef96fea40f9d0757c45d9a0c7c187719de115ef3..fdfffbf492d04c69d29b19ea54959b862daae9ac 100644
+--- a/apps/web/app/utils/boardPackage.ts
++++ b/apps/web/app/utils/boardPackage.ts
+@@ -5,6 +5,7 @@ import type { PcbSource } from './pcbSource'
+ 
+ export type Polygon = { outer: number[][]; holes: number[][][] }
+ export type BoardPackage = {
++  sourceSnapshot?: { kind: 'kicad-snapshot'; sourceHash: string; boardId: string; exportedAt: string }
+   anchors?: { x: number; y: number; kind: 'pad' | 'footprint'; name: string; side?: 'front' | 'back' }[]
+   browserImport?: { warnings: string[] }
+   syncSource?: { url: string; boardId: string }
+diff --git a/apps/web/app/utils/manufacturingZip.ts b/apps/web/app/utils/manufacturingZip.ts
+index 1b61913bc696e422639805ff6fb3ae83aa56a82d..db99defd1d42a2dc2a44d61125008d86b8b7370e 100644
+--- a/apps/web/app/utils/manufacturingZip.ts
++++ b/apps/web/app/utils/manufacturingZip.ts
+@@ -130,6 +130,11 @@ export const placedPath = (path: string, { x, y, rotation }: Pick<InkPlacement,
+ 
+ type PanelInk = { placements: InkPlacement[]; biteHoles: string; warnings?: string[] }
+ 
++export const panelInkPreview = async (board: BoardPackage, { placements, biteHoles }: PanelInk, side: string) => {
++  const dpi = Math.min(1200, 25.4 * 1200 / Math.max(board.bounds.width, board.bounds.height))
++  return (await renderInk(board, placements, side, board.bounds, dpi, biteHoles)).source
++}
++
+ export const makeManufacturingZip = async (project: Composition, panelInk?: PanelInk, signal?: AbortSignal) => {
+   signal?.throwIfAborted()
+   if (!panelInk) project = await ensureFabrication(project, signal)
+diff --git a/apps/web/app/utils/placement.ts b/apps/web/app/utils/placement.ts
+index 71aa975915549ab2c1ccc6c6d95ffbbb92faa904..50b0efe8e6387ac239b8e48f568166513368732d 100644
+--- a/apps/web/app/utils/placement.ts
++++ b/apps/web/app/utils/placement.ts
+@@ -1,5 +1,63 @@
+ import type { Artwork } from './artwork'
+ import type { BoardPackage } from './boardPackage'
++export type PlacementSide = 'front' | 'back'
++export type PlacementBounds = BoardPackage['bounds']
++export type PlacementRegion = PlacementBounds & { id: string; name: string; side: PlacementSide }
++export type Placement = { cellSize: number; regions: PlacementRegion[] }
++export const defaultPlacement = (): Placement => ({ cellSize: 5, regions: [] })
++const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
++export const containsPlacement = (outer: PlacementBounds, inner: PlacementBounds) => inner.width > 0 && inner.height > 0 && inner.x >= outer.x - 1e-8 && inner.y >= outer.y - 1e-8 && inner.x + inner.width <= outer.x + outer.width + 1e-8 && inner.y + inner.height <= outer.y + outer.height + 1e-8
++export const validatePlacement = (value: unknown, bounds: PlacementBounds): Placement => {
++  const p = value as Placement
++  if (!p || !finite(p.cellSize) || p.cellSize < .5 || p.cellSize > 1000 || !Array.isArray(p.regions) || p.regions.length > 100) throw new Error('Invalid placement guides.')
++  const names = new Set<string>(), ids = new Set<string>()
++  for (const region of p.regions) {
++    if (!region || !['front', 'back'].includes(region.side) || typeof region.id !== 'string' || !region.id || ids.has(region.id) || typeof region.name !== 'string' || !region.name.trim() || region.name.length > 80 || /^[A-Z]+[1-9]\d*(?:\s*[:-]\s*[A-Z]+[1-9]\d*)?$/i.test(region.name.replace(/\s/g, '')) || !['x','y','width','height'].every(key => finite(region[key as keyof PlacementBounds])) || !containsPlacement(bounds, region)) throw new Error('Invalid placement region. Use a unique name and a rectangle inside the board bounds.')
++    const name = `${region.side}:${region.name.trim().toLowerCase()}`
++    if (names.has(name)) throw new Error('Region names must be unique on each side.')
++    names.add(name); ids.add(region.id)
++  }
++  return p
++}
++export const placementColumn = (index: number): string => {
++  let text = ''
++  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) text = String.fromCharCode(65 + (n - 1) % 26) + text
++  return text
++}
++export const placementGrid = (bounds: PlacementBounds, placement: Placement, side: PlacementSide) => {
++  if (!['front','back'].includes(side)) throw new Error('Invalid board side.')
++  // Limit both dimensions and total cells, while retaining a regular physical scale.
++  let cellSize = placement.cellSize
++  while (Math.ceil(bounds.width / cellSize) * Math.ceil(bounds.height / cellSize) > 400 || Math.max(Math.ceil(bounds.width / cellSize), Math.ceil(bounds.height / cellSize)) > 40) cellSize *= 2
++  const columns = Math.ceil(bounds.width / cellSize), rows = Math.ceil(bounds.height / cellSize)
++  const cells = Array.from({ length: columns * rows }, (_, index) => {
++    const col = index % columns, row = Math.floor(index / columns)
++    const width = Math.min(cellSize, bounds.width - col * cellSize), height = Math.min(cellSize, bounds.height - row * cellSize)
++    const x = side === 'back' ? bounds.x + bounds.width - col * cellSize - width : bounds.x + col * cellSize
++    const y = bounds.y + row * cellSize
++    return { ref: `${placementColumn(col)}${row + 1}`, bounds: { x, y, width, height }, center: { x: x + width / 2, y: y + height / 2 } }
++  })
++  return { side, cellSize, bounds: { ...bounds }, columns, rows, cells, regions: placement.regions.filter(region => region.side === side).map(region => ({ ...region })), coordinateSystem: 'Millimetres in canonical PCB coordinates. Cell labels follow the viewed side: columns left to right, rows top to bottom. Back view reflects X; Y is unchanged. Partial edge cells use their actual centres. Artwork x/y is its canonical top-left, including on the back.' }
++}
++export const resolvePlacement = (bounds: PlacementBounds, placement: Placement, reference: string, side: PlacementSide, width: number, height: number): PlacementBounds => {
++  if (!finite(width) || !finite(height) || width <= 0 || height <= 0 || typeof reference !== 'string') throw new Error('Invalid placement size or reference.')
++  const grid = placementGrid(bounds, placement, side)
++  const normalized = reference.trim().toUpperCase().replace(/\s/g, '')
++  const range = normalized.match(/^([A-Z]+[1-9]\d*)[:-]([A-Z]+[1-9]\d*)$/)
++  let target: PlacementBounds | undefined, containment = false
++  if (range) {
++    const a = grid.cells.find(cell => cell.ref === range[1]), b = grid.cells.find(cell => cell.ref === range[2])
++    if (a && b) target = { x: Math.min(a.bounds.x, b.bounds.x), y: Math.min(a.bounds.y,b.bounds.y), width: Math.max(a.bounds.x+a.bounds.width,b.bounds.x+b.bounds.width)-Math.min(a.bounds.x,b.bounds.x), height: Math.max(a.bounds.y+a.bounds.height,b.bounds.y+b.bounds.height)-Math.min(a.bounds.y,b.bounds.y) }
++    containment = true
++  } else {
++    target = grid.cells.find(cell => cell.ref === normalized)?.bounds
++    if (!target) { target = grid.regions.find(region => region.name.trim().toLowerCase() === reference.trim().toLowerCase()); containment = true }
++  }
++  if (!target) throw new Error('Unknown placement cell, range, or region. Inspect the grid first.')
++  const result = { x: target.x + (target.width-width)/2, y: target.y + (target.height-height)/2, width, height }
++  if ((containment && !containsPlacement(target,result)) || !containsPlacement(bounds,result)) throw new Error('The graphic does not fit the target range, region, or board bounds.')
++  return result
++}
+ export const boardTargets = (board: BoardPackage, side: string) => {
+   const b = board.bounds
+   const targets = [{ x: b.x + b.width / 2, y: b.y + b.height / 2, name: 'Board center' }, { x: b.x, y: b.y, name: 'Top left edge' }, { x: b.x + b.width, y: b.y, name: 'Top right edge' }, { x: b.x, y: b.y + b.height, name: 'Bottom left edge' }, { x: b.x + b.width, y: b.y + b.height, name: 'Bottom right edge' }]
+diff --git a/apps/web/app/utils/project.ts b/apps/web/app/utils/project.ts
+index ba646d677cf1f9ad49c1fc2a176a53f40ef1b6dd..936d28ae516813c3aeb953a73fb51add1cb57a55 100644
+--- a/apps/web/app/utils/project.ts
++++ b/apps/web/app/utils/project.ts
+@@ -1,3 +1,4 @@
++import { validatePlacement, type Placement } from './placement'
+ import { renderText } from './artworkText'
+ import { renderVector } from './vectorArtwork'
+ import { validatePalette, renderAppearance, type PaletteColor } from './artworkAppearance'
+@@ -9,7 +10,7 @@ import { validateFabrication } from './fabrication'
+ import { validatePcbSource } from './pcbSource'
+ import type { BoardPackage } from './boardPackage'
+ import { isNativeSilk, nativeSilkId } from './nativeSilk'
+-export type Composition = { version: 1; board: BoardPackage; artwork: Artwork[]; side: string; silk: boolean; mask: string; fabrication: boolean; palette?: PaletteColor[] }
++export type Composition = { version: 1; board: BoardPackage; artwork: Artwork[]; side: string; silk: boolean; mask: string; fabrication: boolean; palette?: PaletteColor[]; placement?: Placement }
+ export const assertProjectSize = (text: string) => {
+   if (new TextEncoder().encode(text).byteLength > 20_000_000) throw new Error('Project exceeds the 20 MB limit. Remove graphics or component models before saving.')
+ }
+@@ -22,6 +23,7 @@ export const parseProject = async (text: string): Promise<Composition> => {
+   const numeric = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 100000
+   const path = (s: unknown) => typeof s === 'string' && /^[MLZmlz\d\s.,+eE-]*$/.test(s)
+   if (!Array.isArray(p.artwork) || p.artwork.length > MAX_ARTWORK_ITEMS + 2 || artworkCount(p.artwork) > MAX_ARTWORK_ITEMS || !['front','back'].includes(p.side) || typeof p.silk !== 'boolean' || typeof p.fabrication !== 'boolean' || !/^#[\da-f]{6}$/i.test(p.mask)) throw new Error('Invalid project settings.')
++  if (p.placement !== undefined) validatePlacement(p.placement, p.board.bounds)
+   const ids = new Set<string>()
+   for (const item of p.artwork) {
+     if (item?.vector !== undefined) {
+@@ -88,6 +90,10 @@ export const validateProjectBoard = (b: BoardPackage): void => {
+     const source = b.syncSource
+     if (!source || typeof source.url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+$/.test(source.url) || typeof source.boardId !== 'string' || !source.boardId || source.boardId.length > 100) throw new Error('Invalid board sync identity.')
+   }
++  if (b.sourceSnapshot !== undefined) {
++    const source = b.sourceSnapshot
++    if (!source || typeof source !== 'object' || Object.keys(source).some(key => !['kind', 'sourceHash', 'boardId', 'exportedAt'].includes(key)) || source.kind !== 'kicad-snapshot' || typeof source.sourceHash !== 'string' || !/^[a-f0-9]{64}$/.test(source.sourceHash) || typeof source.boardId !== 'string' || !source.boardId || source.boardId.length > 100 || /[\x00-\x1f]/.test(source.boardId) || typeof source.exportedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(source.exportedAt) || !Number.isFinite(Date.parse(source.exportedAt)) || new Date(source.exportedAt).toISOString() !== source.exportedAt) throw new Error('Invalid native board snapshot identity.')
++  }
+   if (b.browserImport !== undefined && (!b.browserImport || !Array.isArray(b.browserImport.warnings) || b.browserImport.warnings.length > 20 || !b.browserImport.warnings.every((warning: unknown) => typeof warning === 'string' && warning.length <= 500))) throw new Error('Invalid PCB import information.')
+   if (b.models !== undefined) b.models = validateBoardModels(b.models)
+   if (b.fabrication !== undefined) validateFabrication(b.fabrication)
+diff --git a/packages/editor/README.md b/packages/editor/README.md
+index 0bd132b8511b8383bccfc8a697a8d21d16d7473b..510436b051bd72e6aff05e4dfceba1263720b3b3 100644
+--- a/packages/editor/README.md
++++ b/packages/editor/README.md
+@@ -58,8 +58,10 @@ editor.destroy()
+ 
+ Set the `controller` DOM property before attaching the element. Each mounted editor needs its own controller. Theme accepts `light`, `dark`, or `system`. Styles live in a shadow root; the host does not need global CSS. The browser registration and mount should happen in a client lifecycle hook when using SSR.
+ 
+-The host supplies a `BoardPackage` and owns storage, authentication, and exports. `getDocument()` returns a detached, JSON-serializable Overprint composition. `await editor.restore(document)` validates and restores it, clearing undo history. It returns `true` when applied or `false` if disposal or a newer board operation cancels it; invalid documents still reject. Subscribe notifications signal document changes; call `getDocument()` when a snapshot is needed.
++The host supplies a `BoardPackage` and owns storage, authentication, and exports. `getDocument()` returns a detached, JSON-serializable Overprint composition. `await editor.restore(document, { signal }?)` validates and restores it, clearing undo history. An aborted signal cancels before the restore commits, so hosts can protect edits made while a document is being parsed. It returns `true` when applied or `false` if disposal or a newer board operation cancels it; invalid documents still reject. Subscribe notifications signal document changes; call `getDocument()` when a snapshot is needed.
+ 
++- `await readBoard(file, signal?)` imports a board without changing an editing session. Pass the result to `createEditor` or `replaceBoard`.
++- `await exportManufacturingZip(document)` validates a document and returns the standalone manufacturing ZIP bytes. Native fabrication files are required; raw PCB imports alone cannot manufacture.
+ - `await editor.loadBoard(file)` imports `.kicad_pcb` or an Overprint board ZIP locally, resetting artwork. A newer import cancels the older import.
+ - `editor.replaceBoard(board)` refreshes geometry while preserving artwork and history. Coordinate bounds must match; otherwise load a new board.
+ - `await editor.addGraphic(svgFile)` adds sanitized SVG artwork.
+@@ -119,9 +121,9 @@ Custom controls can call `setTool('select' | 'hand' | 'paint')`, `setPaintColor(
+ 
+ ### Styling
+ 
+-Set `data-theme="light"`, `"dark"`, or `"system"` on each part. Supported inheritable custom properties are `--overprint-canvas`, `--overprint-surface`, `--overprint-soft`, `--overprint-ink`, `--overprint-muted`, `--overprint-line`, `--overprint-accent`, `--overprint-on-accent`, `--overprint-grid`, and `--overprint-font-family`. `--overprint-height` controls canvas height.
++Set `data-theme="light"`, `"dark"`, or `"system"` on each part. Supported inheritable custom properties are `--overprint-canvas`, `--overprint-surface`, `--overprint-soft`, `--overprint-ink`, `--overprint-muted`, `--overprint-line`, `--overprint-accent`, `--overprint-on-accent`, `--overprint-grid`, `--overprint-font-family`, and `--overprint-radius` (optional override for control/panel corner radii). `--overprint-height` controls canvas height.
+ 
+-Use `::part(surface)`, `::part(canvas)`, `::part(panel)`, `::part(toolbar)`, `::part(tool-button)`, `::part(palette)`, `::part(layers)`, `::part(properties)`, `::part(view-controls)`, `::part(zoom-controls)`, and `::part(attribution)` on their corresponding elements. These supported parts avoid dependencies on internal selectors.
++Use `::part(surface)`, `::part(canvas)`, `::part(panel)`, `::part(toolbar)`, `::part(tool-button)`, `::part(palette)`, `::part(layers)`, `::part(properties)`, `::part(view-controls)`, `::part(zoom-controls)`, `::part(inspector-shell)` and `::part(inspector)` on the full editor, and `::part(attribution)` on their corresponding elements. These supported parts avoid dependencies on internal selectors.
+ 
+ ```css
+ .my-editor { --overprint-accent: #6d28d9; --overprint-on-accent: white; }
+@@ -198,3 +200,25 @@ The canvas toolbar groups related tools and remembers the last selection. `setTo
+ The text inspector uses a searchable Google Fonts picker. New text starts with Google Fonts Geist. To enable the catalogue in an embedded editor, the host must provide the same-origin `/api/fonts/catalog` and `/api/fonts/file` contracts described in [hosting](../../docs/hosting.md#google-fonts). The Overprint app supplies both endpoints; a static embed without them can still display and export saved outlines, but cannot create or edit font-based text. Keep the Google API key on the host server.
+ 
+ `GoogleFontIdentity` and `TextDefinition` are exported types. Saved Google text stores family, variant, version, opaque source identity, byte digest and embedded licence metadata alongside frozen paths. Loading/displaying/exporting text does not download or regenerate a font. Editing requires the pinned font or an explicit replacement. Google text supports Latin glyphs with kerning, without automatic ligatures, variable axes or complex-script shaping.
++
++Hosts can place a graphic with `await editor.addGraphicAt(file, { name, side, x, y, width, height }, { signal?, deadline? }?)`, transform it with `editor.transformGraphic(id, { x?, y?, width?, height?, rotation? })`, and remove it with `editor.removeGraphic(id)`. Positions and dimensions use the board's millimetre coordinates; rotation uses degrees. These operations validate inputs, respect artwork locks and share the manual editor's Undo history. An import rejects if the document changes while its SVG is being read or its optional AbortSignal or absolute Unix-millisecond deadline expires. Document subscriptions run synchronously so hosts can maintain revision tokens before accepting concurrent edits.
++
++### Placement guides
++
++The canvas provides a toggleable labelled grid and **Regions & scale** controls. Draw a rectangle, name it, and use that name when positioning artwork. Columns run left to right from A and rows run top to bottom from 1 on the side being viewed. The back view reflects X; labels stay readable. The default cell size is 5 mm, with clipped edge cells using their actual centres. Large boards use a coarser effective grid to bound the number of cells.
++
++```ts
++const grid = editor.getPlacementGrid('back')
++// Canonical PCB coordinates for an 8 mm graphic centred in the viewed B3 cell.
++const target = editor.resolvePlacement('B3', 'back', 8, 8)
++editor.transformGraphic(graphicId, target)
++// Ranges (B3:D5 or B3-D5) and named regions also resolve.
++editor.addPlacementRegion({ name: 'Logo area', side: 'back', x: 10, y: 20, width: 12, height: 12 })
++editor.resolvePlacement('Logo area', 'back', 8, 8)
++editor.setPlacementGridVisible(true)
++editor.setPlacementCellSize(5)
++```
++
++Single-cell references centre the graphic and permit it to span adjacent cells. Ranges and named regions require the graphic to fit inside their rectangle. All resolved placements must fit the rectangular board bounds; inspect the board outline and holes separately. Region names are unique on each side and cannot look like cell references or ranges. `removePlacementRegion(id)` deletes a guide.
++
++Documents retain optional `placement: { cellSize, regions }` metadata, independently of artwork. Older documents load with defaults. New board imports reset guides; same-bounds board refresh preserves them. Grid visibility is local view state and does not modify the document. Guides never enter manufacturing ink or library artwork.
+diff --git a/packages/editor/package.json b/packages/editor/package.json
+index f3906a421826e1d454c561323bd009f9e6af8678..910bf4dc77969de004617473d8399eb325e99895 100644
+--- a/packages/editor/package.json
++++ b/packages/editor/package.json
+@@ -37,7 +37,7 @@
+     "build": "vite build && vue-tsc -p tsconfig.json --declaration --emitDeclarationOnly",
+     "typecheck": "vue-tsc -p tsconfig.json --noEmit",
+     "test": "bun run test:unit && playwright test",
+-    "test:unit": "bun test tests/history.test.ts tests/artwork-text.test.ts tests/roadmap.test.ts tests/paint-color.test.ts tests/svg-image.test.ts"
++    "test:unit": "bun test tests/history.test.ts tests/placement.test.ts tests/artwork-text.test.ts tests/roadmap.test.ts tests/paint-color.test.ts tests/svg-image.test.ts"
+   },
+   "dependencies": {
+     "@lucide/vue": "^1.46.0",
+diff --git a/packages/editor/src/controller.ts b/packages/editor/src/controller.ts
+index 4c66bd9ebfd65c65f6a8f326178a5b864186f16e..454118c0d139ecf2d4ee2d8306b2446095f23e1d 100644
+--- a/packages/editor/src/controller.ts
++++ b/packages/editor/src/controller.ts
+@@ -1,7 +1,9 @@
++import { usePlacementGuides } from '../../../apps/web/app/composables/canvas/usePlacementGuides'
++import { defaultPlacement, placementGrid, resolvePlacement, validatePlacement, type PlacementSide, type PlacementBounds, type PlacementRegion } from '../../../apps/web/app/utils/placement'
+ import { useTextDrawing } from '../../../apps/web/app/composables/artwork/useTextDrawing'
+ import type { TextDefinition } from '../../../apps/web/app/utils/textDrawing'
+ import { useDrawing } from '../../../apps/web/app/composables/artwork/useDrawing'
+-import type { ShapeDefinition } from '../../../apps/web/app/utils/drawing'
++import { type ShapeDefinition } from '../../../apps/web/app/utils/drawing'
+ import { createApp, effectScope, ref, watch } from 'vue'
+ import { useCanvasToolState } from '../../../apps/web/app/composables/canvas/useCanvasToolState'
+ import { useCanvasView } from '../../../apps/web/app/composables/canvas/useCanvasView'
+@@ -10,23 +12,53 @@ import { createControls, type EditorControls } from './controls'
+ import { createEditorState, editorStateKey } from '../../../apps/web/app/composables/editor/editorState'
+ import { useArtwork } from '../../../apps/web/app/composables/artwork/useArtwork'
+ import { useComposition } from '../../../apps/web/app/composables/project/useComposition'
+-import { readArtwork } from '../../../apps/web/app/utils/artwork'
++import { readArtwork, isArtworkLocked } from '../../../apps/web/app/utils/artwork'
+ import { parseProject, validateProjectBoard, assertProjectSize, type Composition } from '../../../apps/web/app/utils/project'
+ import { importBoardFile } from '../../../apps/web/app/utils/importBoardFile'
+ import ImportWorker from '../../../apps/web/app/workers/kicadImport?worker&inline'
+ import type { BoardPackage } from '../../../apps/web/app/utils/boardPackage'
++import { normalizeHex } from '../../../apps/web/app/utils/paintColor'
++import { artworkColors, recolorArtworkRole } from '../../../apps/web/app/utils/artworkColors'
++import { boardSurface } from '../../../apps/web/app/utils/boardSurface'
++
++/** Import board geometry without resetting a host's current editing session. */
++export const readBoard = (file: File, signal?: AbortSignal): Promise<BoardPackage> =>
++  importBoardFile(file, signal, () => new ImportWorker())
++
++/** Use the same validated manufacturing pipeline as the standalone app. */
++export const exportManufacturingZip = async (document: EditorDocument) => {
++  const project = await parseProject(JSON.stringify(document))
++  const { makeManufacturingZip } = await import('../../../apps/web/app/utils/manufacturingZip')
++  return makeManufacturingZip(project)
++}
+ 
+ export type EditorDocument = Composition
+ export type EditorOptions = { side?: 'front' | 'back'; mask?: string }
++export type GraphicTransform = { x?: number; y?: number; width?: number; height?: number; rotation?: number }
++export type GraphicPlacement = { name: string; side: 'front' | 'back'; x: number; y: number; width: number; height: number }
++export type PreviewOptions = { side?: 'front' | 'back'; width?: number; signal?: AbortSignal }
++export type GraphicImportOptions = { signal?: AbortSignal; deadline?: number }
+ export interface EditorController extends EditorControls {
++  getPlacementGrid(side?: PlacementSide): ReturnType<typeof placementGrid>
++  resolvePlacement(reference: string, side: PlacementSide, width: number, height: number): PlacementBounds
++  setPlacementGridVisible(visible: boolean): void
++  setPlacementCellSize(size: number): void
++  addPlacementRegion(region: Omit<PlacementRegion, 'id'>): string
++  removePlacementRegion(id: string): void
++  renderPreview(options?: PreviewOptions): Promise<Blob>
+   getDocument(): EditorDocument
+   subscribe(listener: () => void): () => void
+   loadBoard(file: File): Promise<void>
+-  replaceBoard(board: BoardPackage): void
+-  restore(document: EditorDocument): Promise<boolean>
++  replaceBoard(board: BoardPackage, options?: { allowBoundsChange?: boolean }): void
++  restore(document: EditorDocument, options?: { signal?: AbortSignal }): Promise<boolean>
+   addGraphic(file: File): Promise<void>
+-  addText(drawing: TextDefinition, x: number, y: number): Promise<string | null>
+-  editText(id: string, patch: Partial<TextDefinition>): Promise<boolean>
++  addGraphicAt(file: File, placement: GraphicPlacement, options?: GraphicImportOptions): Promise<string>
++  replaceGraphic(id: string, file: File, options?: GraphicImportOptions): Promise<void>
++  recolorGraphic(id: string, from: string | null, to: string, options?: GraphicImportOptions): Promise<void>
++  transformGraphic(id: string, patch: GraphicTransform): void
++  removeGraphic(id: string): void
++  addText(drawing: TextDefinition, x: number, y: number, options?: GraphicImportOptions & { side?: 'front' | 'back' }): Promise<string | null>
++  editText(id: string, patch: Partial<TextDefinition>, options?: GraphicImportOptions): Promise<boolean>
+   addShape(drawing: ShapeDefinition, x: number, y: number): string
+   editShape(id: string, patch: Partial<ShapeDefinition>): void
+   convertToSvg(id: string): void
+@@ -47,7 +79,7 @@ const initialize = (board: BoardPackage, options: EditorOptions) => {
+   const context = createApp({})
+   context.provide(editorStateKey, state)
+   const scope = effectScope()
+-  const data = scope.run(() => context.runWithContext(() => ({ artwork: useArtwork(), drawing: useDrawing(), textDrawing: useTextDrawing(), composition: useComposition(), view: useCanvasView(), paint: useLivePaint(), tools: useCanvasToolState() })))!
++  const data = scope.run(() => context.runWithContext(() => ({ artwork: useArtwork(), drawing: useDrawing(), textDrawing: useTextDrawing(), composition: useComposition(), view: useCanvasView(), paint: useLivePaint(), guides: usePlacementGuides(), tools: useCanvasToolState() })))!
+   data.composition.openBoard(copy(board))
+   data.composition.maskColor.value = options.mask || '#161616'
+   data.composition.side.value = options.side || 'front'
+@@ -64,37 +96,80 @@ export const createEditor = (board: BoardPackage, options: EditorOptions = {}):
+   const listeners = new Set<() => void>()
+   let request: AbortController | undefined
+   let generation = 0
++  let revision = 0
+   const live = () => { if (!session.alive.value) throw new Error('This editor has been disposed.') }
+   const reset = () => { request?.abort(); generation++ }
++  const transform = (patch: GraphicTransform) => {
++    const keys = Object.keys(patch)
++    if (!keys.length || keys.some(key => !['x', 'y', 'width', 'height', 'rotation'].includes(key))) throw new Error('Invalid graphic transform.')
++    for (const [key, value] of Object.entries(patch)) {
++      if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) >= 100000 || (['width', 'height'].includes(key) && value <= 0)) throw new Error('Invalid graphic transform.')
++    }
++  }
++  const graphic = (id: string) => {
++    live()
++    const item = a.items.value.find(item => item.id === id)
++    if (!item || item.kind || item.nativeSilk) throw new Error('Unknown editable graphic.')
++    if (isArtworkLocked(a.items.value, id)) throw new Error('This artwork is locked.')
++    return item
++  }
+   const controller: EditorController = {
+     ...createControls(session),
++    getPlacementGrid(side = c.side.value as PlacementSide) { live(); return copy(placementGrid(c.board.value!.bounds, c.placement.value, side)) },
++    resolvePlacement(reference, side, width, height) { live(); return resolvePlacement(c.board.value!.bounds, c.placement.value, reference, side, width, height) },
++    setPlacementGridVisible(visible) { live(); session.guides.visible.value = !!visible; if (!visible) { session.guides.drawing.value = false; session.guides.pending.value = undefined } },
++    setPlacementCellSize(size) { live(); c.placement.value = copy(validatePlacement({ ...c.placement.value, cellSize: size }, c.board.value!.bounds)) },
++    addPlacementRegion(region) { live(); const id = crypto.randomUUID(); c.placement.value = copy(validatePlacement({ ...c.placement.value, regions: [...c.placement.value.regions, { ...region, name: region.name.trim(), id }] }, c.board.value!.bounds)); return id },
++    removePlacementRegion(id) { live(); c.placement.value = { ...c.placement.value, regions: c.placement.value.regions.filter(region => region.id !== id) } },
++    async renderPreview({ side = c.side.value as PlacementSide, width = 1024, signal } = {}) {
++      live(); signal?.throwIfAborted()
++      if (!['front', 'back'].includes(side) || !Number.isInteger(width) || width < 64 || width > 2048) throw new Error('Choose a front/back preview and an integer width from 64 to 2048 pixels.')
++      const current = revision
++      const project = controller.getDocument()
++      const rendered = await boardSurface(project.board, project.artwork, side, project.silk, project.mask, project.fabrication)
++      live(); signal?.throwIfAborted()
++      if (revision !== current) throw new Error('The document changed while rendering. Inspect it again before previewing.')
++      const scale = Math.min(width / rendered.width, 2048 / rendered.height)
++      const canvas = document.createElement('canvas')
++      canvas.width = Math.max(1, Math.round(rendered.width * scale)); canvas.height = Math.max(1, Math.round(rendered.height * scale))
++      const context = canvas.getContext('2d')!
++      if (side === 'back') { context.translate(canvas.width, 0); context.scale(-1, 1) }
++      context.drawImage(rendered, 0, 0, canvas.width, canvas.height)
++      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('The preview could not be encoded.')), 'image/png'))
++      live(); signal?.throwIfAborted()
++      if (revision !== current) throw new Error('The document changed while rendering. Inspect it again before previewing.')
++      return blob
++    },
+     getDocument() {
+       live()
+       return copy({ version: 1, board: c.board.value!, artwork: a.items.value, side: c.side.value,
+-        silk: c.silk.value, mask: c.maskColor.value, fabrication: c.components.value, palette: c.palette.value })
++        silk: c.silk.value, mask: c.maskColor.value, fabrication: c.components.value, palette: c.palette.value, placement: c.placement.value })
+     },
+     subscribe(listener) { live(); listeners.add(listener); return () => { listeners.delete(listener) } },
+     async loadBoard(file) {
+       live(); reset()
+       const currentGeneration = generation
+       const current = new AbortController(); request = current
+-      const next = await importBoardFile(file, current.signal, () => new ImportWorker())
++      const next = await readBoard(file, current.signal)
+       if (current.signal.aborted || !session.alive.value || generation !== currentGeneration) return
+-      c.openBoard(next); c.maskColor.value = options.mask || '#161616'
++      c.openBoard(next); session.guides.pending.value = undefined; session.guides.drawing.value = false; c.maskColor.value = options.mask || '#161616'
+     },
+-    replaceBoard(next) {
++    replaceBoard(next, { allowBoundsChange = false } = {}) {
+       live(); validateProjectBoard(next); assertProjectSize(JSON.stringify({ board: next }))
+       const bounds = c.board.value!.bounds
+-      if (['x','y','width','height'].some(key => bounds[key as keyof typeof bounds] !== next.bounds[key as keyof typeof bounds]))
++      if (typeof allowBoundsChange !== 'boolean') throw new Error('Invalid bounds refresh option.')
++      if (!allowBoundsChange && ['x','y','width','height'].some(key => bounds[key as keyof typeof bounds] !== next.bounds[key as keyof typeof bounds]))
+         throw new Error('Board refresh requires the same coordinate bounds. Load a new board to reset artwork.')
++      try { validatePlacement(c.placement.value, next.bounds) }
++      catch { throw new Error('Named placement regions extend outside the new board bounds. Review those regions before refreshing.') }
+       reset(); c.board.value = copy(next)
+     },
+-    async restore(document) {
++    async restore(document, options = {}) {
+       live(); const nextGeneration = ++generation
+       const parsed = await parseProject(JSON.stringify(document))
+-      if (!session.alive.value || generation !== nextGeneration) return false
+-      request?.abort(); a.reset(); c.board.value = parsed.board; a.items.value = parsed.artwork
+-      c.side.value = parsed.side; c.silk.value = parsed.silk; c.maskColor.value = parsed.mask; c.components.value = parsed.fabrication; c.palette.value = parsed.palette ?? []
++      if (!session.alive.value || generation !== nextGeneration || options.signal?.aborted) return false
++      request?.abort(); session.guides.pending.value = undefined; session.guides.drawing.value = false; a.reset(); c.board.value = parsed.board; a.items.value = parsed.artwork
++      c.side.value = parsed.side; c.silk.value = parsed.silk; c.maskColor.value = parsed.mask; c.components.value = parsed.fabrication; c.placement.value = parsed.placement ?? defaultPlacement(); c.palette.value = parsed.palette ?? []
+       return true
+     },
+     async addGraphic(file) {
+@@ -112,8 +187,96 @@ export const createEditor = (board: BoardPackage, options: EditorOptions = {}):
+         width, height, rotation: 0, visible: true })
+       a.selection.value = id
+     },
+-    addText(drawing, x, y) { live(); return session.textDrawing.addText(drawing, c.side.value, x, y) },
+-    editText(id, patch) { live(); return session.textDrawing.editText(id, patch) },
++    async addGraphicAt(file, placement, { signal, deadline } = {}) {
++      live()
++      const guard = () => {
++        signal?.throwIfAborted()
++        if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) throw new Error('The artwork import deadline expired.')
++      }
++      guard()
++      const { name, side, x, y, width, height } = placement
++      if (typeof name !== 'string' || !name.trim() || name.length > 200 || !['front', 'back'].includes(side)) throw new Error('Invalid graphic name or board side.')
++      transform({ x, y, width, height })
++      const current = revision
++      const imported = await readArtwork(file)
++      live()
++      guard()
++      if (revision !== current) throw new Error('The document changed while importing. Inspect it and retry.')
++      if (!a.canAdd.value) throw new Error('This project already has 100 layers, folders, and graphics.')
++      const id = crypto.randomUUID()
++      a.checkpoint()
++      a.items.value.push({ id, name, side, x, y, width, height, source: imported.source, rotation: 0, visible: true })
++      if (side === c.side.value) a.selection.value = id
++      return id
++    },
++    async replaceGraphic(id, file, { signal, deadline } = {}) {
++      const guard = () => {
++        signal?.throwIfAborted()
++        if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) throw new Error('The artwork import deadline expired.')
++      }
++      const item = graphic(id)
++      if (item.library) throw new Error('Detach linked artwork before replacing its SVG.')
++      guard()
++      const current = revision
++      const imported = await readArtwork(file)
++      live(); guard()
++      if (revision !== current) throw new Error('The document changed while importing. Inspect it and retry.')
++      graphic(id)
++      a.edit(id, { source: imported.source, drawing: undefined, gold: undefined, text: undefined, vector: undefined, appearance: undefined })
++    },
++    async recolorGraphic(id, from, to, { signal, deadline } = {}) {
++      const guard = () => {
++        live(); signal?.throwIfAborted()
++        if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) throw new Error('The recolouring command expired.')
++      }
++      guard()
++      const item = graphic(id)
++      if (item.library) throw new Error('Detach linked artwork before recolouring its SVG.')
++      if (item.gold) throw new Error('ENIG artwork is a material opening, not printable ink.')
++      const next = normalizeHex(to), previous = from === null ? null : normalizeHex(from)
++      if (!next || (from !== null && !previous)) throw new Error('Use hex colours for recolouring.')
++      const current = revision
++      let recolored = copy(item)
++      for (const { role, color } of artworkColors(item)) {
++        if (color !== next && (previous === null || color === previous)) recolored = await recolorArtworkRole(recolored, role, color, next)
++      }
++      guard()
++      if (revision !== current) throw new Error('The document changed while recolouring. Inspect it and retry.')
++      graphic(id)
++      if (JSON.stringify(recolored) !== JSON.stringify(item)) a.edit(id, recolored)
++    },
++    transformGraphic(id, patch) {
++      graphic(id); transform(patch)
++      if (!a.canPatch(id, patch)) throw new Error('This artwork or a linked graphic is locked.')
++      a.edit(id, copy(patch))
++    },
++    removeGraphic(id) {
++      const item = graphic(id)
++      if (item.library && a.items.value.some(member => member.library?.instanceId === item.library!.instanceId && isArtworkLocked(a.items.value, member.id))) throw new Error('A linked graphic is locked.')
++      a.remove(id)
++    },
++    addText(drawing, x, y, { signal, deadline, side = c.side.value as PlacementSide } = {}) {
++      live()
++      const current = revision
++      const guard = () => {
++        live(); signal?.throwIfAborted()
++        if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) throw new Error('The text command expired.')
++        if (revision !== current) throw new Error('The document changed while outlining text. Inspect it and retry.')
++      }
++      guard()
++      return session.textDrawing.addText(drawing, side, x, y, guard, side === c.side.value)
++    },
++    editText(id, patch, { signal, deadline } = {}) {
++      live()
++      const current = revision
++      const guard = () => {
++        live(); signal?.throwIfAborted()
++        if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) throw new Error('The text command expired.')
++        if (revision !== current) throw new Error('The document changed while outlining text. Inspect it and retry.')
++      }
++      guard()
++      return session.textDrawing.editText(id, patch, undefined, guard)
++    },
+     addShape(drawing, x, y) { live(); return session.drawing.addShape(drawing, c.side.value, x, y) },
+     editShape(id, patch) { live(); session.drawing.editShape(id, patch) },
+     convertToSvg(id) { live(); session.drawing.convertToSvg(id) },
+@@ -127,8 +290,9 @@ export const createEditor = (board: BoardPackage, options: EditorOptions = {}):
+     session.view.pan.value = { x: 0, y: 0 }
+   }, { flush: 'sync' }))
+   sessions.set(controller, session)
+-  session.scope.run(() => watch([a.items, c.board, c.side, c.silk, c.maskColor, c.components, c.palette], () => {
++  session.scope.run(() => watch([a.items, c.board, c.side, c.silk, c.maskColor, c.components, c.placement, c.palette], () => {
++    revision++
+     for (const listener of listeners) listener()
+-  }, { deep: true }))
++  }, { deep: true, flush: 'sync' }))
+   return controller
+ }
+diff --git a/packages/editor/src/controls.ts b/packages/editor/src/controls.ts
+index 53b26d62a41930f3d4d93ad06b8b77f08df243f7..5f5795e7af421a32b3fc72204336097c22b7123a 100644
+--- a/packages/editor/src/controls.ts
++++ b/packages/editor/src/controls.ts
+@@ -23,6 +23,7 @@ export type EditorViewState = {
+     kind: 'graphic' | 'layer' | 'folder'
+     side: string
+     visible: boolean
++    locked: boolean
+     parentId?: string
+   }[]
+ }
+@@ -40,6 +41,8 @@ export interface EditorControls {
+   selectLayer(id: string | null): void
+   renameLayer(id: string, name: string): void
+   setLayerVisibility(id: string, visible: boolean): void
++  setLayerLocked(id: string, locked: boolean): void
++  moveLayer(id: string, targetId: string | null, position: 'before' | 'after' | 'inside'): void
+   removeLayer(id: string): void
+ }
+ export const createControls = (
+@@ -85,6 +88,7 @@ export const createControls = (
+           kind: item.kind || 'graphic',
+           side: item.side,
+           visible: item.visible,
++          locked: !!item.locked,
+           parentId: item.parentId,
+         })),
+     }
+@@ -154,6 +158,7 @@ export const createControls = (
+       layer(id)
+       if (!name.trim() || name.length > 200)
+         throw new Error('Layer names must contain 1 to 200 characters.')
++      if (!artwork.canPatch(id, { name })) throw new Error('This artwork or a linked graphic is locked.')
+       artwork.edit(id, { name })
+     },
+     setLayerVisibility(id, visible) {
+@@ -162,8 +167,28 @@ export const createControls = (
+         throw new Error('Invalid layer visibility.')
+       artwork.edit(id, { visible })
+     },
+-    removeLayer(id) {
++    setLayerLocked(id, locked) {
+       layer(id)
++      if (typeof locked !== 'boolean') throw new Error('Invalid layer lock state.')
++      if (!artwork.canPatch(id, { locked })) throw new Error('The parent layer is locked.')
++      artwork.edit(id, { locked })
++    },
++    moveLayer(id, targetId, position) {
++      const item = layer(id)
++      const target = targetId === null ? undefined : layer(targetId)
++      if (!['before', 'after', 'inside'].includes(position)) throw new Error('Invalid layer position.')
++      if (artwork.protectedSubtree(id)) throw new Error('This layer contains locked artwork.')
++      if (target && (target.side !== item.side || (position === 'inside' && !target.kind))) throw new Error('Choose a layer on the same side; only layers and folders contain artwork.')
++      if (targetId === id || artwork.descendants(id).includes(targetId ?? '')) throw new Error('A layer cannot contain itself or its ancestor.')
++      const parent = position === 'inside' ? target : target?.parentId ? layer(target.parentId) : undefined
++      if (parent && !artwork.canPatch(parent.id, { name: parent.name })) throw new Error('The destination layer is locked.')
++      if (item.library && parent) throw new Error('Detach linked artwork before moving it into a folder.')
++      artwork.moveLayer(id, targetId, position)
++    },
++    removeLayer(id) {
++      const item = layer(id)
++      if (artwork.protectedSubtree(id)) throw new Error('This layer contains locked artwork.')
++      if (item.library && artwork.items.value.some(member => member.library?.instanceId === item.library!.instanceId && artwork.protectedSubtree(member.id))) throw new Error('A linked graphic is locked.')
+       artwork.remove(id)
+     },
+   }
+diff --git a/packages/editor/src/index.ts b/packages/editor/src/index.ts
+index c832e1117716c4798c8088d54bda75778fa52316..f2e6ecbcbdce0dfc004f7768f5529eb6069c8b74 100644
+--- a/packages/editor/src/index.ts
++++ b/packages/editor/src/index.ts
+@@ -3,11 +3,15 @@ import Editor from './Editor.ce.vue'
+ import { styles, themeTokens } from './theme'
+ import { editorParts, editorPartKey } from './parts'
+ import messages from '../../../apps/web/i18n/locales/en/editor.json'
+-export { createEditor } from './controller'
++export { createEditor, readBoard, exportManufacturingZip } from './controller'
+ export type {
+   EditorController,
+   EditorDocument,
+   EditorOptions,
++  GraphicTransform,
++  GraphicPlacement,
++  GraphicImportOptions,
++  PreviewOptions,
+ } from './controller'
+ export type { BoardPackage } from '../../../apps/web/app/utils/boardPackage'
+ export type { EditorPart } from './parts'
+@@ -52,3 +56,5 @@ export type { EditorHistory, EditorHistoryState } from './history'
+ export type { DrawingDefinition, ShapeDefinition, ShapeTool } from '../../../apps/web/app/utils/drawing'
+ 
+ export type { TextDefinition, GoogleFontIdentity } from '../../../apps/web/app/utils/textDrawing'
++
++export type { Placement, PlacementSide, PlacementBounds, PlacementRegion } from '../../../apps/web/app/utils/placement'
+diff --git a/packages/editor/src/theme.ts b/packages/editor/src/theme.ts
+index aaad41d712b2be46bd34627efcc5b4fb3ba79b4a..1feac2d8fd704f4a7e875095038f8b23d0589c77 100644
+--- a/packages/editor/src/theme.ts
++++ b/packages/editor/src/theme.ts
+@@ -15,12 +15,13 @@ export const styles =
+       /--(canvas|surface|soft|ink|muted|line|accent|on-accent|grid):/g,
+       '--overprint-default-$1:',
+     )
++    .replace(/border-radius:([^;}]+)/g, 'border-radius:var(--overprint-radius,$1)')
+     .replaceAll(':root', ':host')
+     .replaceAll('html[data-theme=dark]', ':host([data-theme=dark])')
+     .replaceAll('html[data-theme=system]', ':host([data-theme=system])')
+ 
+ export const themeTokens =
+-  ':host{' +
++  ':host{--font-sans:var(--overprint-font-family,Inter,sans-serif);' +
+   [
+     'canvas',
+     'surface',
+diff --git a/packages/editor/tests/commands.spec.ts b/packages/editor/tests/commands.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5246f8ae33227935ba46e2155e984307277f644b
+--- /dev/null
++++ b/packages/editor/tests/commands.spec.ts
+@@ -0,0 +1,248 @@
++import { test, expect } from '@playwright/test'
++
++test('replacing a graphic is atomic, preserves identity and placement, and undoes once', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    const svg = (fill: string) => new File([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="${fill}"/></svg>`], 'graphic.svg')
++    const id = await editor.addGraphicAt(svg('red'), { name: 'Original', side: 'back', x: 11, y: 12, width: 13, height: 14 })
++    editor.transformGraphic(id, { rotation: 23 })
++    const before = editor.getDocument()
++    await editor.replaceGraphic(id, svg('blue'))
++    const after = editor.getDocument()
++    editor.undo()
++    const undone = editor.getDocument()
++    editor.redo()
++    const redone = editor.getDocument()
++    let rejected = false
++    try { await editor.replaceGraphic(id, new File(['<svg><script/></svg>'], 'invalid.svg')) } catch { rejected = true }
++    return { before, after, undone, redone, rejected, final: editor.getDocument() }
++  })
++  expect(result.after.artwork[0]).toMatchObject({ ...result.before.artwork[0], source: expect.stringContaining('blue') })
++  expect(result.undone).toEqual(result.before)
++  expect(result.redone).toEqual(result.after)
++  expect(result.rejected).toBe(true)
++  expect(result.final).toEqual(result.after)
++})
++
++for (const interrupt of ['cancel', 'edit', 'rename']) test(`replacement preserves existing artwork after ${interrupt}`, async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async interrupt => {
++    const editor = (window as any).controllers[0]
++    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>'
++    const id = await editor.addGraphicAt(new File([svg], 'original.svg'), { name: 'Original', side: 'front', x: 1, y: 2, width: 3, height: 4 })
++    let release!: () => void
++    const pending = new Promise<void>(resolve => { release = resolve })
++    const file = new File([svg.replace('red', 'blue')], 'replacement.svg')
++    const originalText = file.text.bind(file)
++    file.text = async () => { await pending; return originalText() }
++    const controller = new AbortController()
++    const replacing = editor.replaceGraphic(id, file, { signal: controller.signal }).then(() => false, () => true)
++    if (interrupt === 'cancel') controller.abort()
++    else if (interrupt === 'edit') editor.transformGraphic(id, { x: 9 })
++    else editor.renameLayer(id, 'Renamed while loading')
++    const preserved = editor.getDocument()
++    release()
++    const rejected = await replacing
++    return { rejected, preserved, after: editor.getDocument() }
++  }, interrupt)
++  expect(result.rejected).toBe(true)
++  expect(result.after).toEqual(result.preserved)
++})
++
++test('recolouring preserves placement and editable metadata while layer locks protect changes', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    const id = await editor.addGraphicAt(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/><path d="M0 0L1 1" stroke="#fff" fill="none"/></svg>'], 'graphic.svg'), { name: 'Colour test', side: 'front', x: 1, y: 2, width: 3, height: 4 })
++    const before = editor.getDocument()
++    await editor.recolorGraphic(id, '#ff0000', '#f97316')
++    const after = editor.getDocument()
++    editor.undo()
++    const undone = editor.getDocument()
++    editor.redo()
++    editor.setLayerLocked(id, true)
++    const locked = editor.getDocument()
++    let rejected = false
++    try { await editor.recolorGraphic(id, null, '#202020') } catch { rejected = true }
++    editor.setLayerLocked(id, false)
++    const folder = editor.createLayer('folder')
++    editor.moveLayer(id, folder, 'inside')
++    return { before, after, undone, locked, rejected, final: editor.getDocument(), folder, id }
++  })
++  expect(result.after.artwork[0]).toMatchObject({ ...result.before.artwork[0], source: expect.stringContaining('#f97316') })
++  expect(result.after.artwork[0].source).toContain('stroke="#fff"')
++  expect(result.undone).toEqual(result.before)
++  expect(result.rejected).toBe(true)
++  expect(result.final.artwork.find((a: any) => a.id === result.id)).toMatchObject({ parentId: result.folder, locked: false })
++})
++
++test('recoloured editable shapes survive restore without flattening their geometry', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    const id = editor.addShape({ type: 'shape', shape: 'rectangle', width: 10, height: 8, radius: 0, fill: '#ff0000', stroke: '#202020', strokeWidth: .2, lineReverse: false }, 2, 3)
++    await editor.recolorGraphic(id, '#ff0000', '#f97316')
++    const document = editor.getDocument()
++    await editor.restore(document)
++    return editor.getDocument().artwork.find((item: any) => item.id === id)
++  })
++  expect(result.drawing).toMatchObject({ type: 'shape', fill: '#f97316', stroke: '#202020' })
++  expect(result.source).toContain('fill="#f97316"')
++})
++
++for (const side of ['front', 'back']) test(`PNG preview uses actual board artwork and ${side} viewing orientation without editing`, async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async side => {
++    const editor = (window as any).controllers[0]
++    await editor.addGraphicAt(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#ff0000"/></svg>'], 'red.svg'), { name: 'Red', side, x: 1, y: 2, width: 3, height: 4 })
++    const before = editor.getDocument()
++    const blob = await editor.renderPreview({ side, width: 400 })
++    const image = new Image(), url = URL.createObjectURL(blob)
++    try {
++      image.src = url; await image.decode()
++      const canvas = window.document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height
++      const ctx = canvas.getContext('2d')!; ctx.drawImage(image, 0, 0)
++      return { type: blob.type, width: image.width, height: image.height, pixel: [...ctx.getImageData(side === 'front' ? 20 : 380, 30, 1, 1).data], unchanged: JSON.stringify(before) === JSON.stringify(editor.getDocument()) }
++    } finally { URL.revokeObjectURL(url) }
++  }, side)
++  expect(result).toEqual({ type: 'image/png', width: 400, height: 300, pixel: [255, 0, 0, 255], unchanged: true })
++})
++
++test('preview rejects unbounded sizes and cancelled requests without editing', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0], before = editor.getDocument(), cancelled = new AbortController()
++    cancelled.abort()
++    const rejected = []
++    for (const options of [{ width: 4096 }, { side: 'top' }, { signal: cancelled.signal }]) {
++      try { await editor.renderPreview(options); rejected.push(false) } catch { rejected.push(true) }
++    }
++    return { rejected, unchanged: JSON.stringify(before) === JSON.stringify(editor.getDocument()) }
++  })
++  expect(result).toEqual({ rejected: [true, true, true], unchanged: true })
++})
++
++test('explicit bounds-changing refresh preserves artwork and never silently drops named regions', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    await editor.addGraphicAt(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>'], 'a.svg'), { name: 'Preserved', side: 'front', x: 35, y: 25, width: 3, height: 3 })
++    editor.addPlacementRegion({ name: 'Logo', side: 'front', x: 30, y: 20, width: 8, height: 8 })
++    const before = editor.getDocument(), next = { ...before.board, bounds: { x: 0, y: 0, width: 50, height: 35 }, outline: 'M0 0L50 0L50 35L0 35Z' }
++    let defaultRejected = false
++    try { editor.replaceBoard(next) } catch { defaultRejected = true }
++    editor.replaceBoard(next, { allowBoundsChange: true })
++    const expanded = editor.getDocument()
++    let regionRejected = false
++    try { editor.replaceBoard({ ...next, bounds: { x: 0, y: 0, width: 20, height: 20 } }, { allowBoundsChange: true }) } catch { regionRejected = true }
++    return { before, defaultRejected, expanded, regionRejected, final: editor.getDocument() }
++  })
++  expect(result.defaultRejected).toBe(true)
++  expect(result.expanded.board.bounds).toEqual({ x: 0, y: 0, width: 50, height: 35 })
++  expect(result.expanded.artwork).toEqual(result.before.artwork)
++  expect(result.expanded.placement).toEqual(result.before.placement)
++  expect(result.regionRejected).toBe(true)
++  expect(result.final).toEqual(result.expanded)
++})
++
++test('native snapshot provenance round-trips only with bounded, credential-free identity', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0], board = editor.getDocument().board
++    const sourceSnapshot = { kind: 'kicad-snapshot', sourceHash: 'a'.repeat(64), boardId: 'native-board-1', exportedAt: '2026-10-28T12:00:00.000Z' }
++    editor.replaceBoard({ ...board, sourceSnapshot })
++    await editor.restore(editor.getDocument())
++    const document = editor.getDocument()
++    const rejected = []
++    for (const patch of [{ sourceHash: 'bad' }, { boardId: 'x'.repeat(101) }, { exportedAt: 'not-a-date' }, { token: 'must-not-persist' }]) {
++      try { editor.replaceBoard({ ...board, sourceSnapshot: { ...sourceSnapshot, ...patch } }); rejected.push(false) } catch { rejected.push(true) }
++    }
++    return { identity: document.board.sourceSnapshot, rejected, unchanged: JSON.stringify(document) === JSON.stringify(editor.getDocument()) }
++  })
++  expect(result.identity).toMatchObject({ kind: 'kicad-snapshot', boardId: 'native-board-1' })
++  expect(result.rejected).toEqual([true, true, true, true])
++  expect(result.unchanged).toBe(true)
++})
++
++test('removing a linked layer reports a locked counterpart instead of silent success', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0], document = editor.getDocument()
++    const base = { name: 'Linked', source: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><rect width="2" height="2" fill="red"/></svg>', x: 0, y: 0, width: 2, height: 2, rotation: 0, visible: true }
++    const library = { instanceId: 'instance', assetId: 'asset', revisionId: 'revision', snapshot: { bounds: { x: 0, y: 0, width: 2, height: 2 }, artwork: [{ ...base, id: 'source-front', side: 'front' }, { ...base, id: 'source-back', side: 'back' }] } }
++    document.artwork = [{ ...base, id: 'front', side: 'front', library }, { ...base, id: 'back', side: 'back', library, locked: true }]
++    await editor.restore(document)
++    const before = editor.getDocument()
++    let rejected = false
++    try { editor.removeLayer('front') } catch { rejected = true }
++    const preserved = editor.getDocument(), unchangedHistory = !editor.getState().canUndo
++    editor.setLayerLocked('back', false)
++    const unlocked = editor.getDocument()
++    editor.removeLayer('front')
++    const removed = editor.getDocument().artwork
++    editor.undo()
++    return { rejected, before, preserved, unchangedHistory, removed, undone: editor.getDocument(), unlocked }
++  })
++  expect(result.rejected).toBe(true)
++  expect(result.preserved).toEqual(result.before)
++  expect(result.unchangedHistory).toBe(true)
++  expect(result.removed).toEqual([])
++  expect(result.undone).toEqual(result.unlocked)
++})
++
++for (const kind of ['text', 'vector', 'appearance']) for (const side of ['front', 'back']) test(`${kind} host mutations preserve restorable, exportable metadata on ${side}`, async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async ({ kind, side }) => {
++    const editor = (window as any).controllers[0]
++    const rendered = await (window as any).metadataArtwork(kind)
++    const document = editor.getDocument()
++    document.artwork = [{ ...rendered, id: 'metadata', name: kind, side, x: 3, y: 4, width: 5, height: 5, rotation: 0, visible: true }]
++    await editor.restore(document)
++    await editor.recolorGraphic('metadata', '#ff0000', '#f97316')
++    const recolored = editor.getDocument()
++    await editor.restore(recolored)
++    const guide = await (window as any).renderInk(editor.getDocument(), side)
++    const image = new Image(); image.src = guide; await image.decode()
++    const canvas = window.document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height
++    const ctx = canvas.getContext('2d')!; ctx.drawImage(image, 0, 0)
++    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
++    let orange = false
++    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] === 249 && pixels[i + 1] === 115 && pixels[i + 2] === 22 && pixels[i + 3] === 255) { orange = true; break }
++    await editor.replaceGraphic('metadata', new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 5 5"><rect width="5" height="5" fill="#00ff00"/></svg>'], 'replacement.svg'))
++    await editor.restore(editor.getDocument())
++    return { recolored: recolored.artwork[0], replaced: editor.getDocument().artwork[0], orange, side: editor.getState().side }
++  }, { kind, side })
++  expect(result.recolored.source).toContain('#f97316')
++  expect(result.recolored[kind]).toBeTruthy()
++  expect(result.orange).toBe(true)
++  expect(result.replaced).toMatchObject({ id: 'metadata', side, x: 3, y: 4, source: expect.stringContaining('#00ff00') })
++  expect(result.replaced[kind]).toBeUndefined()
++  expect(result.side).toBe('front')
++})
++
++for (const interrupt of ['abort', 'expiry', 'edit']) test(`recolouring cannot commit after ${interrupt} during SVG processing`, async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async interrupt => {
++    const editor = (window as any).controllers[0]
++    const id = await editor.addGraphicAt(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 5 5"><rect width="5" height="5" fill="#ff0000"/></svg>'], 'red.svg'), { name: 'Red', side: 'front', x: 1, y: 2, width: 5, height: 5 })
++    const original = File.prototype.text
++    let release!: () => void, started!: () => void
++    const processing = new Promise<void>(resolve => { started = resolve })
++    const pause = new Promise<void>(resolve => { release = resolve })
++    File.prototype.text = async function () { started(); await pause; return original.call(this) }
++    const abort = new AbortController()
++    try {
++      const recoloring = editor.recolorGraphic(id, null, '#f97316', { signal: abort.signal, deadline: Date.now() + (interrupt === 'expiry' ? 100 : 10000) }).then(() => false, () => true)
++      await processing
++      if (interrupt === 'abort') abort.abort()
++      if (interrupt === 'edit') editor.renameLayer(id, 'Changed during recolour')
++      if (interrupt === 'expiry') await new Promise(resolve => setTimeout(resolve, 120))
++      const preserved = editor.getDocument()
++      release()
++      return { rejected: await recoloring, preserved, after: editor.getDocument() }
++    } finally { File.prototype.text = original; release() }
++  }, interrupt)
++  expect(result.rejected).toBe(true)
++  expect(result.after).toEqual(result.preserved)
++})
+diff --git a/packages/editor/tests/editor.spec.ts b/packages/editor/tests/editor.spec.ts
+index 3466c8c240960744e450cbbb7e7d3d5032321fe5..f442489f93d9e13e2eec0d3e0fe50b0c706614a8 100644
+--- a/packages/editor/tests/editor.spec.ts
++++ b/packages/editor/tests/editor.spec.ts
+@@ -223,3 +223,110 @@ test('text commands preserve frozen outlines, scaling and failed-edit history',
+   expect(result.replaced).toBe(null)
+   expect(result.disposed).toBe(null)
+ })
++
++
++test('host board reads preserve edits and manufacturing reports missing PCB source', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const source = await (await import('node:fs/promises')).readFile(new URL('../../../apps/web/tests/fixtures/browser-import.kicad_pcb', import.meta.url), 'utf8')
++  const result = await page.evaluate(async source => {
++    const host = window as any
++    const editor = host.controllers[0]
++    editor.createLayer('layer')
++    const before = JSON.stringify(editor.getDocument())
++    const board = await host.readBoard(new File([source], 'host.kicad_pcb'))
++    let error = ''
++    try { await host.exportManufacturingZip(editor.getDocument()) } catch (e) { error = (e as Error).message }
++    return { name: board.name, unchanged: JSON.stringify(editor.getDocument()) === before, error }
++  }, source)
++  expect(result.name).toBeTruthy()
++  expect(result.unchanged).toBe(true)
++  expect(result.error).toContain('original PCB')
++})
++
++test('host artwork commands validate, respect locks and share Undo with manual edits', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="red" d="M0 0h32v32H0z"/><path fill="white" d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z"/></svg>'
++    const place = { name: 'Swiss flag', side: 'front', x: 4, y: 5, width: 12, height: 12 }
++    const id = await editor.addGraphicAt(new File([svg], 'flag.svg'), place)
++    const added = editor.getDocument().artwork.find((item: any) => item.id === id)
++    editor.transformGraphic(id, { x: 7, rotation: 45 })
++    const moved = editor.getDocument().artwork.find((item: any) => item.id === id)
++    editor.undo()
++    const undone = editor.getDocument().artwork.find((item: any) => item.id === id)
++    const before = JSON.stringify(editor.getDocument())
++    let rejected = 0
++    for (const patch of [{ width: 0 }, { x: Infinity }, { side: 'back' }]) {
++      try { editor.transformGraphic(id, patch) } catch { rejected++ }
++    }
++    try { await editor.addGraphicAt(new File(['<svg><script/></svg>'], 'bad.svg'), place) } catch { rejected++ }
++    const intact = before === JSON.stringify(editor.getDocument())
++    const locked = editor.getDocument(); locked.artwork[0].locked = true; await editor.restore(locked)
++    try { editor.transformGraphic(id, { x: 9 }) } catch { rejected++ }
++    try { editor.removeGraphic(id) } catch { rejected++ }
++    const unlocked = editor.getDocument(); unlocked.artwork[0].locked = false; await editor.restore(unlocked)
++    editor.removeGraphic(id)
++    const removed = editor.getDocument().artwork.length === 0
++    editor.undo()
++    return { added, moved, undone, rejected, intact, removed, restored: editor.getDocument().artwork[0].id }
++  })
++  expect(result.added).toMatchObject({ name: 'Swiss flag', x: 4, y: 5, width: 12, height: 12, side: 'front' })
++  expect(result.moved).toMatchObject({ x: 7, rotation: 45 })
++  expect(result.undone).toEqual(result.added)
++  expect(result.rejected).toBe(6)
++  expect(result.intact).toBe(true)
++  expect(result.removed).toBe(true)
++  expect(result.restored).toBe(result.added.id)
++})
++
++test('host SVG import refuses cancellation and intervening document edits', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    const file = new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'], 'graphic.svg')
++    const placement = { name:'Graphic',side:'front',x:1,y:2,width:3,height:3 }
++    const cancelled = new AbortController(); cancelled.abort()
++    let abort = false, changed = false
++    try { await editor.addGraphicAt(file,placement,{signal:cancelled.signal}) } catch { abort = true }
++    const pending = editor.addGraphicAt(file,placement)
++    editor.createLayer('layer')
++    try { await pending } catch { changed = true }
++    return {abort,changed,items:editor.getDocument().artwork.map((item:any)=>item.kind)}
++  })
++  expect(result).toEqual({abort:true,changed:true,items:['layer']})
++})
++
++
++test('host SVG imports enforce an absolute deadline after reading the graphic', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    const now = Date.now, start = now()
++    const file = new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>'], 'late.svg')
++    const read = file.text.bind(file)
++    file.text = async () => { const source = await read(); Date.now = () => start + 100; return source }
++    let error = ''
++    try { await editor.addGraphicAt(file,{name:'Late',side:'front',x:1,y:2,width:3,height:3},{deadline:start+50}) }
++    catch (caught) { error = (caught as Error).message }
++    finally { Date.now = now }
++    return {error,artwork:editor.getDocument().artwork,canUndo:editor.getState().canUndo}
++  })
++  expect(result.error).toContain('deadline expired')
++  expect(result.artwork).toEqual([])
++  expect(result.canUndo).toBe(false)
++})
++
++test('a guarded restore preserves edits made while its document is parsed', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const result = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    const document = editor.getDocument()
++    const signal = new AbortController()
++    const pending = editor.restore(document, { signal: signal.signal })
++    signal.abort()
++    editor.createLayer('layer')
++    return { restored: await pending, layers: editor.getDocument().artwork.length }
++  })
++  expect(result).toEqual({ restored: false, layers: 1 })
++})
+diff --git a/packages/editor/tests/harness.ts b/packages/editor/tests/harness.ts
+index d821f61c1dbf4369dfae84a23ad02809c385c175..578afd6ca1cfb07a4285a51444ff5ca853ef9660 100644
+--- a/packages/editor/tests/harness.ts
++++ b/packages/editor/tests/harness.ts
+@@ -1,4 +1,9 @@
+-import { createEditor, registerEditor, createEditorHistory } from '../dist/editor.js'
++import { renderText, defaultStrokeText } from '../../../apps/web/app/utils/artworkText'
++import { renderVector } from '../../../apps/web/app/utils/vectorArtwork'
++import { renderAppearance } from '../../../apps/web/app/utils/artworkAppearance'
++import { panelInkPreview } from '../../../apps/web/app/utils/manufacturingZip'
++import type { Composition } from '../../../apps/web/app/utils/project'
++import { createEditor, registerEditor, createEditorHistory, readBoard, exportManufacturingZip } from '../dist/editor.js'
+ registerEditor()
+ const board = { name: 'Interaction test', bounds: { x: 0, y: 0, width: 40, height: 30 },
+   outline: 'M0 0 L40 0 L40 30 L0 30 Z', holes: '', layers: {
+@@ -30,4 +35,11 @@ if (parts) {
+   document.body.append(output)
+   controllers[0].subscribeState(state => { output.textContent = state.activeTool })
+ }
+-Object.assign(window, { controllers, createEditorHistory })
++const renderInk = (project: Composition, side: string) =>
++  panelInkPreview(project.board, { placements: [{ project, x: 0, y: 0, rotation: 0 }], biteHoles: '' }, side)
++Object.assign(window, { controllers, renderInk, createEditorHistory, readBoard, exportManufacturingZip })
++
++Object.assign(window, { metadataArtwork: async (kind: string) => {
++  const vector = renderVector({ version: 1, width: 5, height: 5, fill: '#ff0000', stroke: 'none', strokeWidth: 0, contours: [{ closed: true, points: [[0, 0], [5, 0], [5, 5], [0, 5]] }] })
++  return kind === 'text' ? renderText({ ...defaultStrokeText, content: 'Silk', color: '#ff0000' }) : kind === 'vector' ? vector : renderAppearance({ version: 1, kind: 'stripes', colors: ['#ff0000', '#0000ff'], scale: 1, angle: 0, base: vector.source })
++} })
+diff --git a/packages/editor/tests/keyboard-boundary.spec.ts b/packages/editor/tests/keyboard-boundary.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..21f71cd5691a667e346b9c882ba41982eea27db2
+--- /dev/null
++++ b/packages/editor/tests/keyboard-boundary.spec.ts
+@@ -0,0 +1,32 @@
++import { test, expect } from '@playwright/test'
++
++test('shortcuts work within a host keyboard boundary without leaking or editing inputs', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  await page.evaluate(() => {
++    const host = document.querySelector('overprint-editor')!
++    host.addEventListener('keydown', event => event.stopPropagation())
++    host.addEventListener('keyup', event => event.stopPropagation())
++    ;(window as any).leaked = 0
++    window.addEventListener('keydown', () => (window as any).leaked++)
++  })
++  const editor = page.locator('overprint-editor').first()
++  await editor.getByRole('button', { name: 'Add layer', exact: true }).click()
++  await editor.locator('.embedded-editor').focus()
++  await page.keyboard.press('Delete')
++  await expect.poll(() => page.evaluate(() => (window as any).controllers[0].getDocument().artwork.length)).toBe(0)
++  await page.keyboard.press('Control+z')
++  await expect.poll(() => page.evaluate(() => (window as any).controllers[0].getDocument().artwork.length)).toBe(1)
++  await page.keyboard.press('Control+Shift+z')
++  await expect.poll(() => page.evaluate(() => (window as any).controllers[0].getDocument().artwork.length)).toBe(0)
++  await page.keyboard.press('Meta+z')
++  await expect.poll(() => page.evaluate(() => (window as any).controllers[0].getDocument().artwork.length)).toBe(1)
++  await page.keyboard.press('k')
++  await expect(editor.getByRole('button', { name: 'Live paint (K)' })).toHaveAttribute('aria-pressed', 'true')
++  await page.keyboard.press('v')
++  await expect(editor.getByRole('button', { name: 'Select (V)' })).toHaveAttribute('aria-pressed', 'true')
++  expect(await page.evaluate(() => (window as any).leaked)).toBe(0)
++  expect(await page.evaluate(() => (window as any).controllers[1].getDocument().artwork.length)).toBe(0)
++  await page.getByRole('textbox', { name: 'Host input' }).fill('keep me')
++  await page.keyboard.press('Backspace')
++  expect(await page.evaluate(() => (window as any).controllers[0].getDocument().artwork.length)).toBe(1)
++})
+diff --git a/packages/editor/tests/placement.spec.ts b/packages/editor/tests/placement.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e1eff4a722b6d87ed9c470e236ef753b82063c6f
+--- /dev/null
++++ b/packages/editor/tests/placement.spec.ts
+@@ -0,0 +1,168 @@
++import { readFileSync } from 'node:fs'
++import { test, expect } from '@playwright/test'
++
++test('grid is readable on both viewed sides and display toggles do not edit the document', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const first = page.locator('overprint-editor').first()
++  const before = await page.evaluate(() => (window as any).controllers[0].getDocument())
++  await first.getByRole('button',{name:'Placement grid',exact:true}).click()
++  const cell = first.locator('[data-placement-cell="A1"]')
++  await expect(cell).toBeVisible()
++  expect(await cell.locator('rect').getAttribute('x')).toBe('0')
++  expect(await cell.locator('text').getAttribute('transform')).toBeNull()
++  expect(await page.evaluate(() => (window as any).controllers[0].getDocument())).toEqual(before)
++  await expect(page.locator('overprint-editor').nth(1).locator('[data-placement-grid]')).toHaveCount(0)
++  await page.evaluate(() => (window as any).controllers[0].setSide('back'))
++  expect(await cell.locator('rect').getAttribute('x')).toBe('0')
++  expect(await page.evaluate(() => (window as any).controllers[0].getPlacementGrid().cells[0].bounds.x)).toBe(35)
++  await first.getByRole('button',{name:'Placement grid',exact:true}).click()
++  await expect(cell).toHaveCount(0)
++})
++
++test('named drag regions persist, resolve in canonical coordinates, and never enter manufacturing ink', async ({ page }) => {
++  await page.goto('/tests/index.html')
++  const first = page.locator('overprint-editor').first()
++  const beforeInk = await page.evaluate(async () => (window as any).renderInk((window as any).controllers[0].getDocument(),'front'))
++  await first.getByRole('button',{name:'Regions & scale',exact:true}).click()
++  await first.getByRole('button',{name:'Draw region',exact:true}).click()
++  const points = await first.locator('[data-placement-draw]').evaluate(element => {
++    const matrix = (element as SVGGraphicsElement).getScreenCTM()!
++    return [new DOMPoint(10,10),new DOMPoint(20,20)].map(p => { const q=p.matrixTransform(matrix);return {x:q.x,y:q.y} })
++  })
++  await page.mouse.move(points[0].x,points[0].y)
++  await page.mouse.down()
++  await page.mouse.move(points[1].x,points[1].y,{steps:5})
++  await page.mouse.up()
++  await first.getByRole('textbox',{name:'Region name',exact:true}).fill('Logo area')
++  await first.getByRole('button',{name:'Save region',exact:true}).click()
++  await expect(first.getByRole('list',{name:'Named placement regions'})).toContainText('Logo area')
++  const result = await page.evaluate(async () => {
++    const e=(window as any).controllers[0]
++    const document=e.getDocument()
++    const placement=e.resolvePlacement('logo AREA','front',8,8)
++    await e.restore({...document,placement:undefined})
++    const oldCount=e.getPlacementGrid().regions.length
++    await e.restore(document)
++    return {document,placement,oldCount,reloaded:e.getPlacementGrid().regions,ink:await (window as any).renderInk(e.getDocument(),'front')}
++  })
++  expect(result.document.artwork).toEqual([])
++  expect(result.placement.x).toBeCloseTo(11,5)
++  expect(result.placement.y).toBeCloseTo(11,5)
++  expect([result.placement.width,result.placement.height]).toEqual([8,8])
++  expect(result.oldCount).toBe(0)
++  expect(result.reloaded).toEqual(result.document.placement.regions)
++  expect(result.ink).toEqual(beforeInk)
++  await first.getByRole('button',{name:'Delete region Logo area',exact:true}).click()
++  expect(await page.evaluate(() => (window as any).controllers[0].getPlacementGrid().regions)).toEqual([])
++})
++
++test('back region drag is converted from viewed coordinates and survives same-bounds board refresh', async ({page}) => {
++  await page.goto('/tests/index.html')
++  const first=page.locator('overprint-editor').first()
++  await page.evaluate(() => (window as any).controllers[0].setSide('back'))
++  await first.getByRole('button',{name:'Regions & scale',exact:true}).click()
++  await first.getByRole('button',{name:'Draw region',exact:true}).click()
++  const points=await first.locator('[data-placement-draw]').evaluate(element => {
++    const matrix=(element as SVGGraphicsElement).getScreenCTM()!
++    return [new DOMPoint(5,10),new DOMPoint(15,20)].map(p=>{const q=p.matrixTransform(matrix);return {x:q.x,y:q.y}})
++  })
++  await page.mouse.move(points[0].x,points[0].y);await page.mouse.down();await page.mouse.move(points[1].x,points[1].y);await page.mouse.up()
++  await first.getByRole('textbox',{name:'Region name',exact:true}).fill('Back logo')
++  await first.getByRole('button',{name:'Save region',exact:true}).click()
++  const result=await page.evaluate(()=>{
++    const e=(window as any).controllers[0], doc=e.getDocument()
++    e.replaceBoard({...doc.board,name:'Refreshed'})
++    return {region:e.getPlacementGrid().regions[0], placement:e.resolvePlacement('Back logo','back',8,8)}
++  })
++  expect(result.region).toMatchObject({name:'Back logo',side:'back'})
++  for (const [key,value] of Object.entries({x:25,y:10,width:10,height:10})) expect(result.region[key]).toBeCloseTo(value,5)
++  expect(result.placement.x).toBeCloseTo(26,5)
++  expect(result.placement.y).toBeCloseTo(11,5)
++  expect([result.placement.width,result.placement.height]).toEqual([8,8])
++})
++
++test('host region commands validate atomically, notify document subscribers and reset on a new PCB', async ({page}) => {
++  await page.goto('/tests/index.html')
++  const source=readFileSync(new URL('../../../apps/web/tests/fixtures/browser-import.kicad_pcb',import.meta.url),'utf8')
++  const result=await page.evaluate(async(source)=>{
++    const e=(window as any).controllers[0]
++    let changes=0
++    const unsubscribe=e.subscribe(()=>changes++)
++    e.setPlacementGridVisible(true)
++    const viewChanges=changes
++    const id=e.addPlacementRegion({name:'Logo',side:'front',x:10,y:10,width:10,height:10})
++    e.setPlacementCellSize(10)
++    const saved=e.getDocument(), before=changes
++    let invalid=false
++    try {await e.restore({...saved,placement:{cellSize:5,regions:[{id:'invalid',name:'A1',side:'front',x:0,y:0,width:1,height:1}]}})}catch {invalid=true}
++    const preserved=JSON.stringify(e.getDocument())===JSON.stringify(saved)
++    e.removePlacementRegion(id)
++    const removed=e.getPlacementGrid().regions.length
++    e.addPlacementRegion({name:'Back logo',side:'back',x:10,y:10,width:10,height:10})
++    await e.loadBoard(new File([source],'new.kicad_pcb'))
++    unsubscribe()
++    return {viewChanges,before,invalid,preserved,removed,grid:e.getPlacementGrid(),changes}
++  },source)
++  expect(result.viewChanges).toBe(0)
++  expect(result.before).toBeGreaterThanOrEqual(2)
++  expect(result.invalid).toBe(true)
++  expect(result.preserved).toBe(true)
++  expect(result.removed).toBe(0)
++  expect(result.grid.regions).toEqual([])
++  expect(result.grid.cellSize).toBe(5)
++  expect(result.changes).toBeGreaterThan(result.before)
++})
++
++for (const side of ['front','back']) test(`fractional-origin ${side} regions retain exact clamped board edges`, async ({page}) => {
++  await page.goto('/tests/index.html')
++  const bounds={x:12.3456,y:23.4567,width:25,height:44}
++  await page.evaluate(async ({bounds,side})=>{
++    const e=(window as any).controllers[0],document=e.getDocument()
++    const {x,y,width:w,height:h}=bounds
++    await e.restore({...document,side,board:{...document.board,bounds,outline:`M${x} ${y} L${x+w} ${y} L${x+w} ${y+h} L${x} ${y+h} Z`,layers:{}}})
++  },{bounds,side})
++  const first=page.locator('overprint-editor').first()
++  await first.getByRole('button',{name:'Regions & scale',exact:true}).click()
++  await first.getByRole('button',{name:'Draw region',exact:true}).click()
++  await first.getByRole('button',{name:'Regions & scale',exact:true}).click()
++  const points=await first.locator('[data-placement-draw]').evaluate((element,b)=>{
++    const matrix=(element as SVGGraphicsElement).getScreenCTM()!
++    return [new DOMPoint(b.x+b.width/2,b.y+b.height/2),new DOMPoint(b.x+b.width+1,b.y+b.height+1)].map(p=>{const q=p.matrixTransform(matrix);return {x:q.x,y:q.y}})
++  },bounds)
++  await page.mouse.move(points[0].x,points[0].y);await page.mouse.down();await page.mouse.move(points[1].x,points[1].y);await page.mouse.up()
++  await first.getByRole('button',{name:'Regions & scale',exact:true}).click()
++  await first.getByRole('textbox',{name:'Region name',exact:true}).fill('Edge area')
++  await first.getByRole('button',{name:'Save region',exact:true}).click()
++  await expect(first.getByRole('list',{name:'Named placement regions'})).toContainText('Edge area')
++  const region=await page.evaluate(()=>(window as any).controllers[0].getPlacementGrid().regions[0])
++  if(side==='front') expect(region.x+region.width).toBeCloseTo(bounds.x+bounds.width,10)
++  else expect(region.x).toBeCloseTo(bounds.x,10)
++  expect(region.y+region.height).toBeCloseTo(bounds.y+bounds.height,10)
++})
++
++test('hiding the grid through the host cancels region drawing and frees the canvas', async ({page})=>{
++  await page.goto('/tests/index.html')
++  const first=page.locator('overprint-editor').first()
++  await first.getByRole('button',{name:'Regions & scale',exact:true}).click()
++  await first.getByRole('button',{name:'Draw region',exact:true}).click()
++  await expect(first.locator('[data-placement-draw]')).toBeVisible()
++  await page.evaluate(()=>(window as any).controllers[0].setPlacementGridVisible(false))
++  await expect(first.locator('[data-placement-draw]')).toHaveCount(0)
++  await first.getByRole('button',{name:'Placement grid',exact:true}).click()
++  await expect(first.locator('[data-placement-draw]')).toHaveCount(0)
++  await expect(first.getByRole('button',{name:'Draw region',exact:true})).toHaveAttribute('aria-pressed','false')
++})
++
++test('placement controls leave the live paint palette clickable',async ({page})=>{
++  await page.goto('/tests/index.html')
++  const first=page.locator('overprint-editor').first()
++  await first.getByRole('button',{name:'Live paint (K)',exact:true}).click()
++  const controls=first.locator('[data-placement-controls]')
++  const palette=first.locator('[aria-label="Live paint settings"]')
++  const placementBounds=await controls.boundingBox()
++  const paletteBounds=await palette.boundingBox()
++  expect(placementBounds).not.toBeNull()
++  expect(paletteBounds).not.toBeNull()
++  expect(paletteBounds!.y).toBeGreaterThanOrEqual(placementBounds!.y+placementBounds!.height)
++  await palette.getByRole('button').first().click()
++})
+diff --git a/packages/editor/tests/placement.test.ts b/packages/editor/tests/placement.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..677300f5108f315e577a9fa20296701aba49745f
+--- /dev/null
++++ b/packages/editor/tests/placement.test.ts
+@@ -0,0 +1,44 @@
++import { describe, expect, test } from 'bun:test'
++import { defaultPlacement, placementGrid, resolvePlacement, validatePlacement } from '../../../apps/web/app/utils/placement'
++const bounds = { x: 12, y: 30, width: 25, height: 44 }
++describe('viewed-side placement coordinates', () => {
++  test('nonzero origins and clipped last row have exact physical centres', () => {
++    const grid = placementGrid(bounds, defaultPlacement(), 'front')
++    expect([grid.columns,grid.rows]).toEqual([5,9])
++    expect(grid.cells[0]).toEqual({ ref: 'A1', bounds: { x:12,y:30,width:5,height:5 },center:{x:14.5,y:32.5} })
++    expect(grid.cells.at(-1)).toEqual({ ref:'E9', bounds:{x:32,y:70,width:5,height:4},center:{x:34.5,y:72} })
++  })
++  test('back labels start at the viewed left and size-specific placements reflect correctly', () => {
++    const grid = placementGrid(bounds, defaultPlacement(), 'back')
++    expect(grid.cells[0].bounds.x).toBe(32)
++    expect(resolvePlacement(bounds,defaultPlacement(),'B3','front',8,8)).toEqual({x:15.5,y:38.5,width:8,height:8})
++    expect(resolvePlacement(bounds,defaultPlacement(),'B3','back',8,8)).toEqual({x:25.5,y:38.5,width:8,height:8})
++  })
++  test('ranges and named regions contain centred artwork on either side', () => {
++    const placement = { cellSize:5,regions:[{id:'r',name:'Logo area',side:'back' as const,x:17,y:40,width:10,height:12}] }
++    expect(resolvePlacement(bounds,placement,'b3-d5','back',8,8)).toEqual({x:20.5,y:43.5,width:8,height:8})
++    expect(resolvePlacement(bounds,placement,'logo AREA','back',8,8)).toEqual({x:18,y:42,width:8,height:8})
++    expect(() => resolvePlacement(bounds,placement,'logo area','front',8,8)).toThrow()
++    expect(() => resolvePlacement(bounds,placement,'B3:D5','back',16,8)).toThrow()
++    expect(() => resolvePlacement(bounds,placement,'A1','back',8,8)).toThrow()
++    expect(() => resolvePlacement(bounds,placement,'A0','front',1,1)).toThrow()
++    expect(() => resolvePlacement(bounds,placement,'Z99','front',1,1)).toThrow()
++    expect(() => resolvePlacement(bounds,placement,'B3','front',NaN,1)).toThrow()
++  })
++  test('partial back columns retain viewed alignment and grid stays bounded', () => {
++    const grid = placementGrid({...bounds,width:23},defaultPlacement(),'back')
++    expect(grid.cells[4].bounds).toEqual({x:12,y:30,width:3,height:5})
++    const huge = placementGrid({x:0,y:0,width:90000,height:1},defaultPlacement(),'front')
++    expect(huge.cells.length).toBeLessThanOrEqual(400)
++    expect(huge.columns).toBeLessThanOrEqual(40)
++  })
++  test('guide metadata rejects ambiguous names and invalid rectangles', () => {
++    const region = {id:'r',name:'Logo',side:'front' as const,x:12,y:30,width:5,height:5}
++    expect(() => validatePlacement({cellSize:0,regions:[]},bounds)).toThrow()
++    expect(() => validatePlacement({cellSize:5,regions:[{...region,name:'A1'}]},bounds)).toThrow()
++    expect(() => validatePlacement({cellSize:5,regions:[{...region,name:'A 1'}]},bounds)).toThrow()
++    expect(() => validatePlacement({cellSize:5,regions:[region,{...region,id:'s',name:'logo'}]},bounds)).toThrow()
++    expect(() => validatePlacement({cellSize:5,regions:[{...region,x:0}]},bounds)).toThrow()
++    expect(validatePlacement({cellSize:5,regions:[region,{...region,id:'s',side:'back'}]},bounds).regions).toHaveLength(2)
++  })
++})
+diff --git a/packages/editor/tests/text-guards.spec.ts b/packages/editor/tests/text-guards.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f237f26be175ac17be6aaa01ce16879f33b8e53d
+--- /dev/null
++++ b/packages/editor/tests/text-guards.spec.ts
+@@ -0,0 +1,50 @@
++import { test, expect } from '@playwright/test'
++import { routeGeist } from '../../../apps/web/tests/fixtures/googleFontFixture'
++
++for (const operation of ['add', 'edit']) for (const interrupt of ['abort', 'edit', 'deadline']) test(`guarded text ${operation} preserves the document after ${interrupt} during font loading`, async ({ page }) => {
++  await routeGeist(page)
++  await page.goto('/tests/index.html')
++  await page.evaluate(async operation => {
++    const win = window as any, editor = win.controllers[0]
++    win.definition = { type: 'text', font: 'google-fonts-v1', weight: 400, google: { family: 'Geist', variant: 'regular', version: 'v1', id: '9'.repeat(64) }, content: 'Original', size: 4, align: 'left', letterSpacing: 0, lineHeight: 1.2, fill: '#ffffff' }
++    if (operation === 'edit') win.textId = await editor.addText(win.definition, 5, 6)
++  }, operation)
++  let release!: () => void, seen!: () => void
++  const gate = new Promise<void>(resolve => { release = resolve }), started = new Promise<void>(resolve => { seen = resolve })
++  await page.route('**/api/fonts/file?*', async route => { seen(); await gate; await route.fallback() })
++  await page.evaluate(({ operation, interrupt }) => {
++    const win = window as any, editor = win.controllers[0]
++    win.cancelText = new AbortController()
++    const options = { signal: win.cancelText.signal, deadline: Date.now() + (interrupt === 'deadline' ? 1000 : 10000), side: 'back' }
++    const work = operation === 'add'
++      ? editor.addText(win.definition, 1, 2, options)
++      : editor.editText(win.textId, { content: 'Replacement', weight: 700, google: { ...win.definition.google, variant: '700', id: '8'.repeat(64) } }, options)
++    win.textResult = work.then(() => ({ rejected: false }), (error: Error) => ({ rejected: true, message: error.message }))
++  }, { operation, interrupt })
++  await started
++  if (interrupt === 'deadline') await page.waitForTimeout(1050)
++  const before = await page.evaluate(interrupt => {
++    const win = window as any, editor = win.controllers[0]
++    if (interrupt === 'abort') win.cancelText.abort()
++    if (interrupt === 'edit') editor.createLayer('layer')
++    return editor.getDocument()
++  }, interrupt)
++  release()
++  const result = await page.evaluate(async () => ({ result: await (window as any).textResult, document: (window as any).controllers[0].getDocument() }))
++  expect(result.result.rejected).toBe(true)
++  expect(result.document).toEqual(before)
++  expect(result.document.side).toBe('front')
++})
++
++test('host text and SVG can be placed on the back without changing the viewed side', async ({ page }) => {
++  await routeGeist(page)
++  await page.goto('/tests/index.html')
++  const document = await page.evaluate(async () => {
++    const editor = (window as any).controllers[0]
++    await editor.addText({ type: 'text', font: 'google-fonts-v1', weight: 400, google: { family: 'Geist', variant: 'regular', version: 'v1', id: '9'.repeat(64) }, content: 'Back', size: 4, align: 'left', letterSpacing: 0, lineHeight: 1.2, fill: '#ffffff' }, 1, 2, { side: 'back' })
++    await editor.addGraphicAt(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="#ff6600"/></svg>'], "back.svg"), {name:"Back SVG",side:"back",x:5,y:5,width:5,height:5})
++    return editor.getDocument()
++  })
++  expect(document.side).toBe('front')
++  expect(document.artwork[0]).toMatchObject({ side: 'back', x: 1, y: 2 })
++})

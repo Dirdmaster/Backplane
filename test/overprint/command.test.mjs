@@ -51,3 +51,13 @@ test('visible AI commands refuse stale native geometry and disconnection',()=>{
  assert.throws(()=>requireCurrentBoard(s,{sourceHash:'disk',mode:'saved'}),/disconnected/);
  assert.doesNotThrow(()=>requireCurrentBoard(s,{sourceHash:'disk',mode:'ipc',geometryHash:'old'}));
 });
+
+test('MCP recolour awaits processing and passes cancellation bounds before saving',async()=>{
+ let release,started,saves=0,options;
+ const pending=new Promise(r=>release=r),entered=new Promise(r=>started=r);
+ const s={identity:'one',edits:0,saved:0,editor:{async recolorGraphic(id,from,to,bounds){options=bounds;started();await pending;s.edits++;}}};
+ const abort=new AbortController(),deadline=Date.now()+1000;
+ const command=applyCommand(s,{tool:'overprint_recolor',args:{id:'art',to:'#ff5500',expected_revision:'one:0'},deadline},async()=>{saves++;},abort.signal);
+ await entered;assert.equal(saves,1);assert.equal(options.signal,abort.signal);assert.equal(options.deadline,deadline);
+ release();const result=await command;assert.equal(result.ok,true);assert.equal(saves,2);
+});
