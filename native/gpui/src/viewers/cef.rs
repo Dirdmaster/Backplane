@@ -39,14 +39,7 @@ pub(super) struct OverprintAccess {
 
 impl OverprintAccess {
     fn applies(&self, url: &str) -> bool {
-        let base = self.base.strip_suffix(":443").filter(|_| self.base.starts_with("https://"))
-            .or_else(|| self.base.strip_suffix(":80").filter(|_| self.base.starts_with("http://")))
-            .unwrap_or(&self.base);
-        url.strip_prefix(base).is_some_and(|path| matches!(
-            path.split('?').next().unwrap_or(""),
-            "/overprint" | "/overprint-pane/" | "/overprint-pane/theme.css" | "/overprint-pane/pane.css" |
-            "/overprint-pane/pane.js" | "/overprint-pane/editor.js"
-        ))
+        super::silk_access::authenticated(&self.base, url)
     }
 }
 
@@ -272,7 +265,7 @@ wrap_request_handler! {
     struct OverprintRequests { access: OverprintAccess }
     impl RequestHandler {
         fn on_before_browse(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame_>, request: Option<&mut Request>, _gesture: i32, _redirect: i32) -> i32 {
-            (!request.is_some_and(|r| self.access.applies(&CefString::from(&r.url()).to_string()))) as _
+            (!request.is_some_and(|r| { let url = CefString::from(&r.url()).to_string(); self.access.applies(&url) || super::silk_access::local(&self.access.base, &url) })) as _
         }
         fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame_>, _request: Option<&mut Request>,
             _navigation: i32, _download: i32, _initiator: Option<&CefString>, _disable_default: Option<&mut i32>) -> Option<ResourceRequestHandler> {
@@ -284,7 +277,9 @@ wrap_resource_request_handler! {
     struct OverprintHeaders { access: OverprintAccess }
     impl ResourceRequestHandler {
         fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame_>, request: Option<&mut Request>, _callback: Option<&mut Callback>) -> ReturnValue {
-            if let Some(r) = request.filter(|r| self.access.applies(&CefString::from(&r.url()).to_string())) {
+            let Some(r) = request else { return ReturnValue::CANCEL };
+            let url = CefString::from(&r.url()).to_string();
+            if self.access.applies(&url) {
                 r.set_header_by_name(
                     Some(&CefString::from("Authorization")),
                     Some(&CefString::from(format!("Bearer {}", self.access.token).as_str())),
@@ -292,6 +287,7 @@ wrap_resource_request_handler! {
                 );
                 return ReturnValue::CONTINUE;
             }
+            if super::silk_access::local(&self.access.base, &url) { return ReturnValue::CONTINUE }
             ReturnValue::CANCEL
         }
         fn on_resource_redirect(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame_>, _request: Option<&mut Request>,
