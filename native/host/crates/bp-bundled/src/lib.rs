@@ -6,7 +6,7 @@ pub mod kistack {
 
 /// (path under `<home>/bundled`, contents)
 pub const BUNDLED_FILES: &[(&str, &str)] = &[
-    ("skills/overprint/SKILL.md", include_str!("../../../../../deploy/skills/overprint/SKILL.md")),
+    ("skills/overprint/SKILL.md", overprint_backplane::resources::SKILL),
     ("skills/backplane-buy/SKILL.md", include_str!("../../../../../deploy/skills/backplane-buy/SKILL.md")),
     ("skills/manufacturing-review/SKILL.md", include_str!("../../../../../deploy/skills/manufacturing-review/SKILL.md")),
     ("skills/fab-spec/SKILL.md", include_str!("../../../../../deploy/skills/fab-spec/SKILL.md")),

@@ -1,3 +1,4 @@
+import {packageAsset,nativeExporter} from './package.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
@@ -15,7 +16,7 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
  try{
   const source=join(dir,'board.kicad_pcb'),output=join(dir,'board.overprint-board');
   execFileSync(python,['test/overprint/make-board.py',source]);const before=await readFile(source);
-  execFileSync(python,['assets/overprint/native/export.py',source,output]);assert.deepEqual(await readFile(source),before);
+  execFileSync(python,[nativeExporter,source,output]);assert.deepEqual(await readFile(source),before);
   const native=await readFile(output),files=unzipSync(native);
   assert.ok(files['fabrication/F_Cu.gbr']);assert.ok(Object.keys(files).some(n=>n.endsWith('.drl')));
   const manifest=JSON.parse(strFromU8(files['manifest.json']));assert.equal(manifest.format,'overprint-board');
@@ -38,11 +39,11 @@ test('actual KiCad manufacturing combines copper, drills and colour without modi
     const name=new URL(req.url,'http://localhost').pathname.slice('/overprint-pane/'.length)||'index.html';
     const allowed=['index.html','pane.js','pane.css','agent.js','source.js','board-sync.js','fonts.js','geometry.js','editor.js','theme.css'];
     if(!allowed.includes(name)){res.writeHead(404).end();return;}
-    const file=name==='editor.js'?'build/overprint-assets/editor.js':name==='theme.css'?'assets/web/style.css':'assets/overprint/'+name;
+    const file=name==='theme.css'?'assets/web/style.css':packageAsset(name);
     res.setHeader('Content-Type',name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript');res.end(await readFile(file));return;
    }
    if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<script type="module">import * as sdk from "/editor.js";window.sdk=sdk;</script>');return;}
-   if(req.url==='/editor.js'){res.setHeader('Content-Type','text/javascript');res.end(await readFile('build/overprint-assets/editor.js'));return;}res.writeHead(404).end();
+   if(req.url==='/editor.js'){res.setHeader('Content-Type','text/javascript');res.end(await readFile(packageAsset('editor.js')));return;}res.writeHead(404).end();
   });await new Promise(r=>server.listen(0,'127.0.0.1',r));
   browser=await chromium.launch({executablePath:process.env.BACKPLANE_CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
   const page=await browser.newPage();await page.goto(`http://127.0.0.1:${server.address().port}`);await page.waitForFunction(()=>!!window.sdk);

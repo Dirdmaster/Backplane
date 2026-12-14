@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {startBoardSync} from '../../assets/overprint/board-sync.js';
+import {packageAsset} from './package.mjs';
+const {startBoardSync}=await import(packageAsset('board-sync.js'));
 const waitFor=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}throw Error('Sync did not complete');};
 test('native changes are applied automatically with an acknowledged revision token',async()=>{
  const session={path:'board.kicad_pcb'};let reads=0,applied=0,observed;

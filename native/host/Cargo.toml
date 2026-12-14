@@ -3,6 +3,9 @@ resolver = "2"
 members = [".", "crates/bp-md", "crates/bp-bundled", "crates/bp-plat", "crates/bp-kicad-core", "crates/bp-prof"]
 default-members = [".", "crates/bp-md", "crates/bp-bundled", "crates/bp-plat", "crates/bp-kicad-core", "crates/bp-prof"]
 
+[workspace.dependencies]
+overprint-backplane = "=0.1.0"
+
 [package]
 name = "backplane-hub"
 version = "0.17.1"
@@ -60,6 +63,7 @@ e2e-trust = []
 dev-profile = ["dep:bp-prof"]
 
 [dependencies]
+overprint-backplane.workspace = true
 bp-md = { path = "crates/bp-md" }
 bp-bundled = { path = "crates/bp-bundled" }
 bp-plat = { path = "crates/bp-plat" }

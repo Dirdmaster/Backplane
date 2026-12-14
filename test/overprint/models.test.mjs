@@ -1,3 +1,4 @@
+import {packageAsset,nativeExporter} from './package.mjs';
 import {test} from 'node:test';
 import {gunzipSync} from 'node:zlib';
 import assert from 'node:assert/strict';
@@ -23,7 +24,7 @@ test('native assembled snapshots follow component placement and refuse external 
    execFileSync(python,['test/overprint/make-board.py',source]);
    execFileSync(python,['test/overprint/make-model-board.py',source,path,String(x),String(y),String(angle),back]);
    const before=await readFile(source),modelBefore=await readFile(join(project,'resistor.step'));
-   execFileSync(python,['assets/overprint/native/export.py',source,output,source,project],{env:{...process.env,KICAD_CONFIG_HOME:settings}});
+   execFileSync(python,[nativeExporter,source,output,source,project],{env:{...process.env,KICAD_CONFIG_HOME:settings}});
    assert.deepEqual(await readFile(join(settings,'kicad_common.json')),sentinel,'operator settings must remain unchanged');
    assert.deepEqual(await readFile(source),before);assert.deepEqual(await readFile(join(project,'resistor.step')),modelBefore);
    const packageBytes=await readFile(output),files=unzipSync(packageBytes),report=JSON.parse(strFromU8(files['manifest.json'])).models;
@@ -36,7 +37,7 @@ test('native assembled snapshots follow component placement and refuse external 
   assert.notDeepEqual(node(c),node(b),'side and rotation must update the assembled geometry');
   let current=a,document=null,revision=null;
   const hash=b=>createHash('sha256').update(b).digest('hex');
-  const assets=new URL('../../assets/overprint/',import.meta.url);
+
   const server=createServer(async(req,res)=>{
    try{
     if(req.url==='/overprint'){
@@ -51,7 +52,7 @@ test('native assembled snapshots follow component placement and refuse external 
     }
     const file=new URL(req.url,'http://localhost').pathname.slice('/overprint-pane/'.length)||'index.html';
     if(!['index.html','pane.js','pane.css','source.js','board-sync.js','geometry.js','agent.js','fonts.js','editor.js','theme.css'].includes(file)){res.writeHead(404).end();return;}
-    const path=file==='editor.js'?new URL('../../build/overprint-assets/editor.js',import.meta.url):file==='theme.css'?new URL('../../assets/web/style.css',import.meta.url):new URL(file,assets);
+    const path=file==='theme.css'?new URL('../../assets/web/style.css',import.meta.url):packageAsset(file);
     res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(await readFile(path));
    }catch{res.writeHead(500).end();}
   });
@@ -74,7 +75,7 @@ test('native assembled snapshots follow component placement and refuse external 
     const future=join(project,'future.kicad_pcb'),output=join(project,'future.overprint-board');
     await copyFile(new URL('fixtures/native-fork-live.kicad_pcb',import.meta.url),future);
     const source=await readFile(future,'utf8');
-    execFileSync(python,['assets/overprint/native/export.py',future,output,future,project],{env:{...process.env,SILK_KICAD_CLI:process.env.SILK_FORK_CLI}});
+    execFileSync(python,[nativeExporter,future,output,future,project],{env:{...process.env,SILK_KICAD_CLI:process.env.SILK_FORK_CLI}});
     current={source,packageBytes:await readFile(output)};
     await page.waitForFunction(expected=>document.querySelector('overprint-editor').controller.getDocument().board.sourceSnapshot.boardId==='ipc:'+expected,hash(source));
     assert.deepEqual(await page.locator('overprint-editor').evaluate(el=>el.controller.getDocument().board.models.includedReferences),['R1']);
@@ -91,7 +92,7 @@ test('actual GUI-captured fork format exports through a lossless private copy',{
   const source=join(root,'board.kicad_pcb'),output=join(root,'native.overprint-board');
   await copyFile(new URL('fixtures/native-fork-live.kicad_pcb',import.meta.url),source);await copyFile(model,join(root,'resistor.step'));
   const before=await readFile(source);
-  execFileSync(python,['assets/overprint/native/export.py',source,output,source,root],{env:{...process.env,SILK_KICAD_CLI:process.env.SILK_FORK_CLI}});
+  execFileSync(python,[nativeExporter,source,output,source,root],{env:{...process.env,SILK_KICAD_CLI:process.env.SILK_FORK_CLI}});
   const files=unzipSync(await readFile(output)),manifest=JSON.parse(strFromU8(files['manifest.json']));
   assert.deepEqual(manifest.models.includedReferences,['R1']);assert.ok(manifest.fabrication.files.length>0);assert.deepEqual(await readFile(source),before);
  }finally{await rm(root,{recursive:true,force:true});}

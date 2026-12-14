@@ -1,5 +1,5 @@
 //! Read-only snapshots of the selected PCB through Backplane's own GUI IPC route.
-use super::{digest, operation, Failure, Result, BAD, CONFLICT, FORBIDDEN, PCB_LIMIT};
+use super::{operation, Failure, Result, BAD, CONFLICT, FORBIDDEN, PCB_LIMIT};
 use crate::{
     files::kicad::{canonical, embed, ipc},
     hub::Hub,
@@ -32,8 +32,7 @@ pub async fn observe(hub: &Hub, root: &Path, input: &Value) -> Result<Value> {
         tokio::task::spawn_blocking(move || operation(&root, &json!({"op":"open","path":rel})))
             .await
             .map_err(|_| super::BUSY)??;
-    let mut source = opened["source"].as_str().unwrap_or("").to_string();
-    let mut mode = "saved";
+    let mut live = None;
     let pro = ipc::pro_of(&path);
     if let Some(route) = embed::gui_route(&pro) {
         let capture = async {
@@ -64,32 +63,24 @@ pub async fn observe(hub: &Hub, root: &Path, input: &Value) -> Result<Value> {
             let contents = reply["message"]["contents"]
                 .as_str()
                 .ok_or(Failure(BAD, "KiCad returned no board snapshot."))?;
-            if contents.len() as u64 > PCB_LIMIT || !contents.trim_start().starts_with("(kicad_pcb")
-            {
+            if contents.len() as u64 > PCB_LIMIT {
                 return Err(Failure(BAD, "KiCad returned an invalid or oversized PCB."));
             }
             Ok(contents.to_string())
         };
-        source = tokio::time::timeout(std::time::Duration::from_secs(12), capture)
-            .await
-            .map_err(|_| Failure(CONFLICT, "KiCad snapshot timed out. Silk will retry."))??;
+        live = Some(
+            tokio::time::timeout(std::time::Duration::from_secs(12), capture)
+                .await
+                .map_err(|_| Failure(CONFLICT, "KiCad snapshot timed out. Silk will retry."))??,
+        );
         embed::observed(&route);
-        mode = "ipc";
     } else if embed::gui_starting(&pro) {
         return Err(Failure(
             CONFLICT,
             "KiCad is starting. Silk will reconnect automatically.",
         ));
     }
-    let revision = digest(source.as_bytes());
-    let token = format!(
-        "{}:{mode}:{revision}",
-        opened["sourceHash"].as_str().unwrap_or("")
-    );
-    let changed = input["token"].as_str() != Some(&token);
-    Ok(
-        json!({"ok":true,"changed":changed,"token":token,"mode":mode,"sourceHash":opened["sourceHash"],"revision":opened["revision"],"geometryHash":revision,"source":if changed{Some(source)}else{None}}),
-    )
+    overprint_backplane::observe::describe(&opened, live.as_deref(), input["token"].as_str())
 }
 #[cfg(test)]
 mod tests {

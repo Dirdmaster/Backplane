@@ -3,3 +3,6 @@ name = "bp-bundled"
 version = "0.17.1"
 edition = "2021"
 publish = false
+
+[dependencies]
+overprint-backplane.workspace = true

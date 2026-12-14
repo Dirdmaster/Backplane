@@ -1,3 +1,4 @@
+import {packageAsset,nativeExporter} from './package.mjs';
 // Real SDK and ephemeral browser helper, synthetic board and authenticated same-origin fixture.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,15 +11,15 @@ const pcb=`(kicad_pcb (version 20250102) (generator "pcbnew") (general (thicknes
 (gr_rect (start 0 0) (end 40 30) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts")))`;
 const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#ff0000" d="M0 0h32v32H0z"/><path fill="#ffffff" d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z"/></svg>';
 const digest=b=>createHash('sha256').update(b).digest('hex');
-const assets=new URL('../../assets/overprint/',import.meta.url);
+
 test('closed editor loads, edits, renders, rejects stale revision and reopens portable art', {timeout:120000},async()=>{
  const server=createServer(async(req,res)=>{
   if(req.headers.authorization!=='Bearer synthetic-test-token'){res.writeHead(401).end();return;}
   try {
    const name=new URL(req.url,'http://localhost').pathname.replace('/overprint-pane/','');
-   if(!['background.html','background.js','editor.js','agent.js','source.js','fonts.js','geometry.js'].includes(name)){res.writeHead(404).end();return;}
-   const bytes=await readFile(name==='editor.js'?new URL('../../build/overprint-assets/editor.js',import.meta.url):new URL(name,assets));
-   res.setHeader('Content-Type',name.endsWith('.html')?'text/html':'text/javascript');res.end(bytes);
+   if(!['background.html','background.js','tools.json','editor.js','agent.js','source.js','fonts.js','geometry.js'].includes(name)){res.writeHead(404).end();return;}
+   const bytes=await readFile(packageAsset(name));
+   res.setHeader('Content-Type',name.endsWith('.html')?'text/html':name.endsWith('.json')?'application/json':'text/javascript');res.end(bytes);
   }catch{res.writeHead(500).end();}
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -28,9 +29,10 @@ test('closed editor loads, edits, renders, rejects stale revision and reopens po
   const child=spawn('bun',['tools/browser/src/main.ts','--overprint'],{stdio:['pipe','pipe','pipe']});let output='',errors='';
   child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>errors+=b);
   child.once('error',reject);child.once('exit',()=>{try{resolve(JSON.parse(output));}catch{reject(Error(errors.slice(-2000)));}});
-  child.stdin.end(JSON.stringify({origin,token:'synthetic-test-token',thread:'synthetic',tool,args,opened,deadline:Date.now()+30000}));
+  child.stdin.end(JSON.stringify({protocol:1,origin,token:'synthetic-test-token',thread:'synthetic',tool,args,opened,deadline:Date.now()+30000}));
  });
  try{
+  const unknown=await call('overprint_not_packaged',{});assert.equal(unknown.result.ok,false);assert.match(unknown.result.error,/Unknown.*command|Unknown.*tool/i);
   let inspected=await call('overprint_inspect',{});assert.equal(inspected.result.ok,true,JSON.stringify(inspected));
   const added=await call('overprint_add_svg',{expected_revision:inspected.result.revision,svg,name:'Swiss flag',side:'front',x:5,y:5,width:5,height:5});
   assert.equal(added.result.ok,true,JSON.stringify(added));assert.ok(added.document.artwork.some(v=>v.id===added.result.id));

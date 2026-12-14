@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {losesComponentModels,retainMatchingModels} from '../../assets/overprint/geometry.js';
+import {packageAsset} from './package.mjs';
+const {losesComponentModels,retainMatchingModels}=await import(packageAsset('geometry.js'));
 const assembled={models:{glb:'synthetic',includedReferences:['U1','U2']},sourceSnapshot:{sourceHash:'same',boardId:'same'}};
 test('identical saved provenance retains assembled data when raw import cannot resolve it',()=>{
  const imported={models:{status:'unavailable'},sourceSnapshot:{sourceHash:'same',boardId:'same'}};

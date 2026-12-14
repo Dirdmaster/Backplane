@@ -7,21 +7,29 @@ even when the thread's code uses a worktree, and saves artwork to a sibling
 replacing the sidecar. Bring the board and sidecar together when copying a
 project into a different worktree.
 
-Use a clean Overprint worktree at the public revision in
-`deploy/native-overprint.lock.json`. Apply the indexed compatibility patch before
-building. It preserves the host commands, placement guides and embedded keyboard
-boundaries used by Silk. The bundler verifies both the patch hash and source diff:
+Silk is distributed by the versioned `overprint-backplane` Rust crate. The hub,
+desktop client and bundled-skills crate pin the same exact version. The Cargo
+package includes the prebuilt editor, bridge, tool definitions, native export
+resources and skill. Backplane builds do not need Bun, a sibling Overprint
+checkout or a compatibility patch for Silk.
 
 ```sh
-root="$PWD"
-sdk=/absolute/path/to/overprint-worktree
-git -C "$sdk" apply --index "$root/deploy/native-overprint-sdk.patch"
-(cd "$sdk" && bun install --frozen-lockfile && bun run --cwd packages/editor build)
-OVERPRINT_SOURCE="$sdk" node scripts/build-native-overprint.mjs
-(cd native/host && BACKPLANE_OVERPRINT_DIR="$root/build/overprint-assets" \
-  ../../scripts/cargo-q build --offline --locked --bin backplane-hub)
+(cd native/host && ../../scripts/cargo-q build --offline --locked --bin backplane-hub)
 (cd native/gpui && ../../scripts/cargo-q build --offline --locked --features cef --bins)
 ```
+
+For routine updates, bump `overprint-backplane` in the Cargo manifests and update
+the lockfiles. The package manifest drives both served editor resources and the
+native authenticated-resource policy. Backplane supplies authentication, canonical
+project selection, KiCad IPC and controlled runtime capabilities; the package owns
+artwork storage, session and command behaviour, font-provider validation and sync
+protocols. Host protocol incompatibility is reported before accepting work.
+
+Package production and release verification are documented in
+[the producer repository](https://github.com/Dirdmaster/overprint/tree/main/packages/backplane).
+Until the initial registry publication, use the reviewed local Cargo package and
+an external Cargo source configuration for qualification; no absolute development
+path belongs in Backplane's manifests.
 
 Use the [CEF packaging instructions](browser-gpui-cef.md) for the runtime and
 helper apps. The native preview uses a separate hub home and board copies.
@@ -149,3 +157,18 @@ catalogue identity. Catalogue metadata is cached in memory for up to one hour;
 font binaries are not shipped or persisted. A missing key reports how to configure
 it. Invalid keys, API restrictions and connectivity failures report an unavailable
 service without changing existing artwork. See [Google's API-key guidance](https://docs.cloud.google.com/docs/authentication/api-keys-best-practices).
+
+## Consumer qualification
+
+Run the integration tests against the unpacked Cargo package, rather than copied
+editor source files:
+
+```sh
+OVERPRINT_BACKPLANE_PACKAGE=/absolute/path/to/overprint-backplane-0.1.0 \
+  node --test test/overprint/*.test.mjs
+bun test test/overprint/helper-envelope.test.ts
+```
+
+The existing browser helper transports the package's stable protocol. It does not
+carry its own list of artwork tools, so a compatible package can add tools without
+requiring another helper build. The package validates tool ownership.

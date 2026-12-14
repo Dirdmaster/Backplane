@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyCommand, reconcileSession, requireCurrentBoard} from '../../assets/overprint/agent.js';
+import {packageAsset} from './package.mjs';
+const {applyCommand, reconcileSession, requireCurrentBoard}=await import(packageAsset('agent.js'));
 const signal=()=>new AbortController().signal;
 test('expired or stale commands cannot mutate artwork',async()=>{
  let calls=0;

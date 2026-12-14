@@ -28,27 +28,6 @@ fn main() {
         out.push_str(&format!("pub const {name}: u64 = {};\n", fold_inputs::stamp(texts.iter().map(String::as_str))));
     }
     write_if_changed(&Path::new(&env::var("OUT_DIR").unwrap()).join("fold_stamps.rs"), &out);
-    embed_overprint();
     // Windows: the logo and VERSIONINFO of backplane-hub.exe (and every other binary of this crate)
     winres::embed("backplane-hub.exe", "Backplane hub");
-}
-
-fn embed_overprint() {
-    let output = env::var("OUT_DIR").unwrap();
-    let output = Path::new(&output);
-    println!("cargo:rerun-if-env-changed=BACKPLANE_OVERPRINT_DIR");
-    let bundle = match env::var_os("BACKPLANE_OVERPRINT_DIR") {
-        Some(dir) => {
-            let dir = fs::canonicalize(dir).expect("BACKPLANE_OVERPRINT_DIR must point to the built Overprint SDK");
-            let mut files = Vec::new();
-            for name in ["editor.js", "notices.txt"] {
-                let file = dir.join(name);
-                println!("cargo:rerun-if-changed={}", file.display());
-                files.push(format!("include_bytes!({:?}).as_slice()", file.to_str().unwrap()));
-            }
-            format!("Some(({}))", files.join(", "))
-        }
-        None => "None".to_string(),
-    };
-    fs::write(output.join("overprint_sdk.rs"), bundle).unwrap();
 }

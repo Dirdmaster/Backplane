@@ -539,6 +539,7 @@ dependencies = [
  "libc",
  "log",
  "lyon",
+ "overprint-backplane",
  "raw-window-handle",
  "resvg",
  "rustls",
@@ -3951,6 +3952,21 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "overprint-backplane"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f84bd8766e3ac0997dfd02d0eec1bc6afbf275f331e3aed17bd5913b513a890f"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

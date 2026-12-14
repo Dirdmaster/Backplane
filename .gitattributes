@@ -1,2 +1,0 @@
-# Unified patch context includes a single space on blank lines.
-deploy/native-overprint-sdk.patch -whitespace

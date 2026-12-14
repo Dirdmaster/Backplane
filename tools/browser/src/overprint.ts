@@ -15,11 +15,11 @@ export function loopbackOrigin(value: unknown): string {
   return url.origin;
 }
 
-export const OVERPRINT_TOOLS = ['overprint_inspect','overprint_add_svg','overprint_place','overprint_transform','overprint_remove','overprint_replace_svg','overprint_recolor','overprint_background','overprint_layer','overprint_text','overprint_preview'];
 export function validateBackgroundInput(input: any) {
   loopbackOrigin(input?.origin);
+  if(input.protocol!==1)throw new Error('Unsupported artwork helper protocol.');
   if(typeof input.thread!=='string'||!input.thread||input.thread.length>200||!/^[-A-Za-z0-9_]+$/.test(input.thread))throw new Error('A valid thread is required.');
-  if (!OVERPRINT_TOOLS.includes(input.tool) || !input.args || typeof input.args !== 'object' || Array.isArray(input.args)) throw new Error('Invalid artwork command.');
+  if (typeof input.tool!=='string' || !/^overprint_[A-Za-z0-9_.-]{1,118}$/.test(input.tool) || !input.args || typeof input.args !== 'object' || Array.isArray(input.args)) throw new Error('Invalid artwork command.');
   return input;
 }
 
