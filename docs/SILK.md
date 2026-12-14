@@ -172,3 +172,11 @@ bun test test/overprint/helper-envelope.test.ts
 The existing browser helper transports the package's stable protocol. It does not
 carry its own list of artwork tools, so a compatible package can add tools without
 requiring another helper build. The package validates tool ownership.
+
+For a compatible Silk update, run `python3 scripts/bump-silk.py 0.1.1` with the
+published version you want. It updates the shared hub workspace pin and the
+separate GPUI pin, resolves both Cargo lockfiles, and restores all four files if
+either resolution fails. `python3 scripts/bump-silk.py --check` checks that the
+pins agree. Review and commit those dependency/lockfile changes together; no
+editor assets or integration implementation need copying. Prepublication tests
+may pass an external Cargo fixture with `--config PATH --offline`.
