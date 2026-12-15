@@ -13,7 +13,7 @@ mk() { GIT_AUTHOR_EMAIL=$1 GIT_COMMITTER_EMAIL=$2 git -c core.hooksPath=/dev/nul
 chk() { sh "$ROOT/scripts/check-author.sh" "$@" >"$T/check-output" 2>&1; }
 mk unknown@invalid.example unknown@invalid.example; base=$(git rev-parse HEAD)
 # Every allowed combination, with a rejected ancestor outside the checked range.
-people=(build@amemb.com 231940135+i2cjak@users.noreply.github.com 206324213+jlcjak@users.noreply.github.com kpatsatzakis1@gmail.com)
+people=(build@amemb.com 231940135+i2cjak@users.noreply.github.com 206324213+jlcjak@users.noreply.github.com kpatsatzakis1@gmail.com '49699333+dependabot[bot]@users.noreply.github.com')
 for a in "${people[@]}"; do
   for c in "${people[@]}" noreply@github.com; do
     mk "$a" "$c"
@@ -23,7 +23,7 @@ for a in "${people[@]}"; do
 done
 good=$(git rev-parse HEAD)
 if ! chk HEAD; then rc=0; else rc=1; fi; ok "$rc" "full history still rejects the unknown ancestor"
-for a in noreply@github.com unknown@invalid.example; do
+for a in noreply@github.com unknown@invalid.example 'other[bot]@users.noreply.github.com' 'dependabot[bot]@invalid.example'; do
   mk "$a" build@amemb.com
   if ! chk "$good..HEAD" && ! GIT_AUTHOR_EMAIL=$a chk --ident; then rc=0; else rc=1; fi
   ok "$rc" "range and --ident reject author $a"; git reset -q --hard "$good"
