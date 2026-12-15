@@ -4,3 +4,17 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "cargo"
+    directories:
+      - "/native/host"
+      - "/native/gpui"
+    schedule:
+      interval: "daily"
+    allow:
+      - dependency-name: "overprint-backplane"
+    versioning-strategy: "increase"
+    groups:
+      silk:
+        patterns: ["overprint-backplane"]
+        group-by: "dependency-name"
+    open-pull-requests-limit: 1

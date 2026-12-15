@@ -27,9 +27,9 @@ protocols. Host protocol incompatibility is reported before accepting work.
 
 Package production and release verification are documented in
 [the producer repository](https://github.com/Dirdmaster/overprint/tree/main/packages/backplane).
-Until the initial registry publication, use the reviewed local Cargo package and
-an external Cargo source configuration for qualification; no absolute development
-path belongs in Backplane's manifests.
+The initial release is available on
+[crates.io](https://crates.io/crates/overprint-backplane). Consumer builds use the
+registry package and committed lockfile checksums.
 
 Use the [CEF packaging instructions](browser-gpui-cef.md) for the runtime and
 helper apps. The native preview uses a separate hub home and board copies.
@@ -180,3 +180,28 @@ either resolution fails. `python3 scripts/bump-silk.py --check` checks that the
 pins agree. Review and commit those dependency/lockfile changes together; no
 editor assets or integration implementation need copying. Prepublication tests
 may pass an external Cargo fixture with `--config PATH --offline`.
+
+## Automatic dependency updates
+
+Dependabot checks crates.io daily for `overprint-backplane`. Its Cargo update
+configuration covers both `native/host` and `native/gpui`, allows only this crate,
+and groups it by dependency name across both directories. A published update can
+therefore update both exact version pins and their lockfiles in one PR. The shared
+hub dependency also supplies the bundled-skills crate. Other Cargo dependencies
+are not opted into scheduled updates by this configuration.
+
+The normal PR checks build the changed workspaces. CI also checks that the two
+Silk pins agree and runs the bump command's consistency and rollback tests.
+Dependabot's exact GitHub commit identity is accepted by the author check; this
+does not grant it permission to merge. Maintainers review compatibility and merge
+through the existing process. No automatic merge is configured.
+
+The integration and `.github/dependabot.yml` must reach the repository's default
+branch before scheduled updates work. Forks must also enable Dependabot version
+updates in their repository settings. Public crates.io downloads require no
+registry credential or cross-repository token. Overprint publishes new crate
+versions separately; Dependabot proposes their adoption in Backplane.
+
+See [GitHub's Dependabot options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#group-by-groups)
+for cross-directory grouping, and
+[enabling updates on forks](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-version-updates#enabling-version-updates-on-forks).

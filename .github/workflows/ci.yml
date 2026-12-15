@@ -101,6 +101,10 @@ jobs:
         run: bash test/ci/check_workflows_test.sh
       - name: Linux archive check regression tests
         run: sh test/ci/check_linux_archive_test.sh
+      - name: Silk dependency pins and bump regression tests
+        run: |
+          python3 scripts/bump-silk.py --check
+          python3 test/overprint/bump-silk.test.py
       - name: Every commit has an approved author and committer
         env:
           BEFORE: ${{ github.event.before }}
